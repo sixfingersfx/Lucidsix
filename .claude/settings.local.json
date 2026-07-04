@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node -e \"try{require.resolve\\('playwright'\\);console.log\\('playwright OK'\\)}catch\\(e\\){console.log\\('no playwright'\\)}\")",
+      "Bash(npx --no-install playwright --version)",
+      "Read(//Applications/Google Chrome.app/Contents/MacOS/**)",
+      "Read(//Applications/**)",
+      "Read(//Applications/Microsoft Edge.app/**)",
+      "Bash(npm ls *)",
+      "Bash(npm init *)",
+      "Bash(npm install *)",
+      "Bash(node test-tab.js)",
+      "Bash(node verify-lucid.js)",
+      "Bash(node verify-p2.js)",
+      "Bash(node verify-v3.js)",
+      "Bash(git add *)",
+      "Bash(git commit -m 'Lucid Rhythms — node graph v7 \\(generative polyrhythm synth + visual editor\\) *)"
+    ]
+  }
+}
