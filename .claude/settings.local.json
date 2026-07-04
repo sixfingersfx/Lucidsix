@@ -14,7 +14,8 @@
       "Bash(node verify-p2.js)",
       "Bash(node verify-v3.js)",
       "Bash(git add *)",
-      "Bash(git commit -m 'Lucid Rhythms — node graph v7 \\(generative polyrhythm synth + visual editor\\) *)"
+      "Bash(git commit -m 'Lucid Rhythms — node graph v7 \\(generative polyrhythm synth + visual editor\\) *)",
+      "Bash(node verify-v4.js)"
     ]
   }
 }
