@@ -33,7 +33,8 @@
   #viewport{width:40%;min-width:300px;flex:none;position:relative;
             border-right:1px solid var(--line);background:#05070d}
   #viewport canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-  #vpBg{z-index:0} #vpCanvas{z-index:1}
+  #vpBg{z-index:0;animation:nebulaDrift 48s ease-in-out infinite alternate} #vpCanvas{z-index:1}
+  @keyframes nebulaDrift{from{filter:hue-rotate(-18deg) brightness(.95)} to{filter:hue-rotate(24deg) brightness(1.12)}}
   #vpLabel{position:absolute;top:8px;left:12px;color:var(--dim);letter-spacing:.15em;font-size:10px;pointer-events:none}
   @media (max-width:800px){
     #main{flex-direction:column}
@@ -489,7 +490,7 @@ function pickFreq(notes,ringFrac,ring){
 /* ================= clock ================= */
 let clockId=0, t0=performance.now();
 function now(){ return bus.ready ? bus.ctx.currentTime : (performance.now()-t0)/1000; }
-const LOOKAHEAD=0.12;
+const LOOKAHEAD=1.5;   // đặt lịch xa để audio chạy liên tục cả khi tab ẩn (timer nền bị kẹp ~1s)
 
 /* ================= node definitions ================= */
 const DEFS={
@@ -519,7 +520,7 @@ const DEFS={
       if(s.clockId!==clockId||s.count!==count||s.lines!==lines){
         s.clockId=clockId; s.count=count; s.lines=lines; s.lastScan=t;
       }
-      if(t-s.lastScan>0.5) s.lastScan=t;      // bỏ backlog khi tab vừa được đánh thức (chống bùng nổ)
+      if(t-s.lastScan>1.5) s.lastScan=t;      // bỏ backlog khi treo lâu (vd máy ngủ) — chống bùng nổ
       const horizon=t+LOOKAHEAD, trig=[], phases=[];
       for(let i=0;i<count;i++){
         const p=per(i);
@@ -1327,9 +1328,9 @@ const vp={
   glow:.5, trail:.35, hueShift:0,
   mode:"rings", shape:"circle", links:0, particlesAmt:0,
   flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
-  boomLevel:0, bgW:0,
-  schedule(ring,time){ this.pending.push({ring,time}); },
-  boom(time){ this.pending.push({boom:true,time}); },
+  boomLevel:0, bgW:0, stars:[],
+  schedule(ring,time){ if(document.hidden) return; this.pending.push({ring,time}); },
+  boom(time){ if(document.hidden) return; this.pending.push({boom:true,time}); },
   drawSpaceBg(){
     const cv=this.bg; if(!cv) return;
     const w=cv.clientWidth, h=cv.clientHeight; if(!w||!h) return;
@@ -1343,17 +1344,22 @@ const vp={
       gr.addColorStop(0,`rgba(${rgb},0.16)`); gr.addColorStop(1,`rgba(${rgb},0)`);
       g.fillStyle=gr; g.fillRect(0,0,w,h);
     }
-    // starfield
-    const N=Math.round(w*h/2600);
-    for(let i=0;i<N;i++){
-      const x=Math.random()*w, y=Math.random()*h, r=Math.random()<.12?1.4:0.7;
-      g.fillStyle=`rgba(255,255,255,${(0.25+Math.random()*0.6).toFixed(2)})`;
-      g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
-    }
     // vignette
     const vg=g.createRadialGradient(w/2,h/2,Math.min(w,h)*.3,w/2,h/2,Math.max(w,h)*.7);
     vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.55)');
     g.fillStyle=vg; g.fillRect(0,0,w,h);
+    // sinh danh sách sao để vẽ động (nhấp nháy) trên canvas chính
+    const N=Math.round(w*h/2600); this.stars=[];
+    for(let i=0;i<N;i++) this.stars.push({x:Math.random()*w,y:Math.random()*h,
+      r:Math.random()<.12?1.4:0.7, base:0.25+Math.random()*0.55,
+      spd:0.6+Math.random()*1.8, phase:Math.random()*6.28});
+  },
+  drawStars(ctx,t){
+    for(const s of this.stars){
+      const a=s.base*(0.5+0.5*Math.sin(t*s.spd+s.phase));
+      ctx.fillStyle=`rgba(255,255,255,${a.toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill();
+    }
   },
   draw(t){
     const dt=clamp(t-this.lastT,0,.05); this.lastT=t;
@@ -1373,6 +1379,7 @@ const vp={
     ctx.globalCompositeOperation="destination-out";
     ctx.fillStyle=`rgba(0,0,0,${fadeOut})`; ctx.fillRect(0,0,w,h);
     ctx.globalCompositeOperation="source-over";
+    this.drawStars(ctx,t);                       // sao lấp lánh (mọi khung)
     const drift=[...nodes.values()].find(n=>n.type==="drift");
     if(!drift||!drift.state.phases){ this.drawParticles(ctx,dt); this.spawnQ.length=0; return; }
     const phases=drift.state.phases, count=phases.length;
@@ -1890,9 +1897,15 @@ playBtn.addEventListener("click",async()=>{
 PRESETS.lucid();
 applyView();
 history.push();
-function loop(){
+// audio scheduler — chạy trên setInterval nên KHÔNG dừng khi tab ẩn
+function scheduler(){
   const t=now();
   if(!bus.ready||bus.ctx.state==="running") evalGraph(t);
+}
+setInterval(scheduler,40);
+// vòng hình — rAF (dừng khi tab ẩn cũng không sao)
+function loop(){
+  const t=now();
   for(const n of nodes.values())
     if(n.meterEl&&n.state.meter!==undefined) n.meterEl.textContent=n.state.meter.toFixed(2);
   vp.draw(t);
@@ -1900,8 +1913,8 @@ function loop(){
 }
 requestAnimationFrame(loop);
 document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="visible"){   // quay lại tab: reset đồng hồ quét + xoá backlog hình
-    clockId++; vp.pending.length=0; vp.flashes={}; vp.lastT=now();
+  if(document.visibilityState==="visible"){   // quay lại tab: chỉ xoá backlog hình (audio đã chạy liên tục)
+    vp.pending.length=0; vp.flashes={}; vp.lastT=now();
   }
 });
 window.addEventListener("resize",()=>{ drawWires(); vp.drawSpaceBg(); });
