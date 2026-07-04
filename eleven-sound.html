@@ -33,8 +33,13 @@
   .grp .lbl{color:var(--dim);font-size:10px;letter-spacing:.1em}
 
   #main{flex:1;display:flex;min-height:0}
-  #viewport{width:40%;min-width:300px;flex:none;position:relative;
+  #viewport{width:50%;min-width:300px;flex:none;position:relative;
             border-right:1px solid var(--line);background:#05070d}
+  /* Simple mode: ẩn editor, viewport full */
+  body.simple #split, body.simple #paneWrap{display:none}
+  body.simple #viewport{width:100%;border-right:none}
+  body.simple #randBtn, body.simple #randVizBtn, body.simple #arrangeBtn,
+  body.simple #addBtn, body.simple #saveBtn, body.simple #loadBtn{display:none}
   #split{flex:none;width:6px;background:var(--line);cursor:col-resize}
   #split:hover,#split.drag{background:var(--accent)}
   #viewport canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -133,6 +138,7 @@
     <option value="9:16">9:16 · 1080</option>
   </select>
   <button id="recBtn">● Rec</button>
+  <button id="modeBtn" title="Switch Simple / Pro">🎛 Pro</button>
   <div class="grp">
     <span class="lbl">PRESET</span>
     <select id="presetSel">
@@ -1408,20 +1414,21 @@ const vp={
     const drift=[...nodes.values()].find(n=>n.type==="drift");
     if(!drift||!drift.state.phases){ this.drawParticles(ctx,dt); this.spawnQ.length=0; return; }
     const phases=drift.state.phases, count=phases.length;
-    const cx=w/2, cy=h/2, maxR=Math.min(w,h)/2-14;
+    const FILL=0.72;   // thu nhỏ foreground cho thoáng (nền nebula giữ nguyên)
+    const cx=w/2, cy=h/2, maxR=(Math.min(w,h)/2-14)*FILL;
     const hueBase=185+this.hueShift*130;
     if(this.boomAt){ this.ripples.push({x:cx,y:cy,hue:hueBase+40,life:1,big:true}); this.boomAt=false; }
 
     /* ---- positions per mode ---- */
     const pos=[];
     if(this.mode==="pendulum"){
-      const amp=w*0.38, top=24, bot=h-16;
+      const amp=w*0.38*FILL, top=24, bot=h-16;
       for(let i=0;i<count;i++){
         const y=count===1?cy:top+(bot-top)*i/(count-1);
         pos.push({x:cx+Math.sin(phases[i]*2*Math.PI)*amp, y});
       }
     }else if(this.mode==="dna"){
-      const R=h*0.30, mx=34, span=w-68;
+      const R=h*0.30*FILL, mx=34, span=w-68;
       for(let i=0;i<count;i++){
         const x=count===1?cx:mx+span*i/(count-1);
         const s=Math.sin(phases[i]*2*Math.PI)*R;
@@ -1877,6 +1884,11 @@ function closePalette(){ pal.hidden=true; palOpen=false; }
 palSearch.addEventListener("input",()=>buildPalette(palSearch.value));
 palSearch.addEventListener("keydown",e=>{ if(e.key==="Tab"){ e.preventDefault(); closePalette(); } });
 document.addEventListener("keydown",e=>{
+  if(e.code==="Space"){                    // Space: play/pause (bỏ qua khi đang gõ)
+    const ae=document.activeElement, tag=ae&&ae.tagName;
+    if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"||(ae&&ae.isContentEditable)) return;
+    e.preventDefault(); playBtn.click(); return;
+  }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){
     e.preventDefault();
     e.shiftKey?history.redo():history.undo();
@@ -1886,6 +1898,7 @@ document.addEventListener("keydown",e=>{
     e.preventDefault(); history.redo(); return;
   }
   if(e.key==="Tab"){
+    if(document.body.classList.contains("simple")) return;   // Simple mode: không có editor
     e.preventDefault();
     if(palOpen){ closePalette(); return; }
     const ae=document.activeElement;
@@ -2072,6 +2085,16 @@ recBtn.addEventListener("click",async()=>{
   } else recorder.stop();
 });
 
+// ── SIMPLE / PRO mode ──────────────────────────────────────────
+const modeBtn=document.getElementById("modeBtn");
+function setMode(simple){
+  document.body.classList.toggle("simple",simple);
+  modeBtn.textContent=simple?"🎧 Simple":"🎛 Pro";
+  try{ localStorage.elevenMode=simple?"simple":"pro"; }catch(_){}
+  if(!simple){ autoArrange(); drawWires(); }   // về Pro: đo lại offsetHeight → xếp gọn
+}
+modeBtn.addEventListener("click",()=>setMode(!document.body.classList.contains("simple")));
+
 // ── SPLITTER: kéo đổi kích thước viewport / node graph ──────────
 (()=>{
   const split=document.getElementById("split");
@@ -2106,6 +2129,7 @@ recBtn.addEventListener("click",async()=>{
 PRESETS.cosmos();       // preset mặc định
 autoArrange();          // xếp gọn (đã drawWires + history.push)
 applyView();
+try{ if(localStorage.elevenMode==="simple") setMode(true); }catch(_){}   // nhớ Simple/Pro
 // audio scheduler — chạy trên setInterval nên KHÔNG dừng khi tab ẩn
 function scheduler(){
   const t=now();
