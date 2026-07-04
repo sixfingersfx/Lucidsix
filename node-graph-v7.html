@@ -164,6 +164,7 @@
    - pan/zoom, save/load JSON, presets
    ============================================================ */
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const foldFreq=f=>{ while(f>1100) f/=2; return f; };   // hạ nốt quá cao xuống octave (bớt chói)
 const hashInt=i=>{ let x=(i+1)*2654435761 % 4294967296; x^=x>>>13; x=(x*2246822519)%4294967296; x^=x>>>16; return x>>>0; };
 
 /* ================= AUDIO BUS (sealed) =================
@@ -179,10 +180,13 @@ const bus={
     this.comp.threshold.value=-12; this.comp.ratio.value=4;
     this.comp.attack.value=.01; this.comp.release.value=.1;
     this.master=ctx.createGain(); this.master.gain.value=.8;
-    // global warmth: gently roll off harsh highs before compression
+    // global warmth: high-shelf cắt cạnh + lowpass nhẹ cho bớt chói
     this.tone=ctx.createBiquadFilter();
-    this.tone.type='highshelf'; this.tone.frequency.value=3500; this.tone.gain.value=-4;
-    this.master.connect(this.tone); this.tone.connect(this.comp); this.comp.connect(ctx.destination);
+    this.tone.type='highshelf'; this.tone.frequency.value=3500; this.tone.gain.value=-6;
+    this.tone2=ctx.createBiquadFilter();
+    this.tone2.type='lowpass'; this.tone2.frequency.value=7000; this.tone2.Q.value=.5;
+    this.master.connect(this.tone); this.tone.connect(this.tone2);
+    this.tone2.connect(this.comp); this.comp.connect(ctx.destination);
     // reverb send: GainNode -> Convolver(procedural IR) -> reverbGain -> master
     this.reverbSend=ctx.createGain(); this.reverbSend.gain.value=1;
     this.convolver=ctx.createConvolver();
@@ -222,6 +226,7 @@ const bus={
   /* ---- Layer 1: FM marimba (softened + stereo) ---- */
   playMarimba(freq,vel,time,depth=200,pan=0){
     if(!this.ready) return;
+    freq=foldFreq(freq);
     const c=this.ctx, car=c.createOscillator(), mod=c.createOscillator();
     const mg=c.createGain(), ng=c.createGain(), lp=c.createBiquadFilter(), pn=c.createStereoPanner();
     mod.frequency.value=freq;                       // 1:1
@@ -243,6 +248,7 @@ const bus={
   /* ---- Lucid soft mallet pluck: pure sine + gentle FM bloom, stereo, lush ---- */
   playPluck(freq,vel,time,pan=0,bright=.5){
     if(!this.ready) return;
+    freq=foldFreq(freq);
     const c=this.ctx, car=c.createOscillator(), mod=c.createOscillator();
     const mg=c.createGain(), ng=c.createGain(), lp=c.createBiquadFilter(), pn=c.createStereoPanner();
     mod.frequency.value=freq*2;                       // 2:1 → soft bell-ish overtone
@@ -264,13 +270,14 @@ const bus={
   /* ---- Layer 2: FM bell (inharmonic 1:7, softened + stereo) ---- */
   playBell(freq,vel,time,pan=0){
     if(!this.ready) return;
+    freq=foldFreq(freq);
     const c=this.ctx, car=c.createOscillator(), mod=c.createOscillator();
     const mg=c.createGain(), ng=c.createGain(), lp=c.createBiquadFilter(), pn=c.createStereoPanner();
     mod.frequency.value=freq*7;
-    mg.gain.setValueAtTime(700,time);               // less metallic
-    mg.gain.setTargetAtTime(120,time,.2);
+    mg.gain.setValueAtTime(500,time);               // less metallic
+    mg.gain.setTargetAtTime(100,time,.2);
     car.frequency.value=freq;
-    lp.type='lowpass'; lp.frequency.value=3000;     // tame the edge
+    lp.type='lowpass'; lp.frequency.value=2400;     // tame the edge
     ng.gain.setValueAtTime(0,time);
     ng.gain.linearRampToValueAtTime(vel*.2,time+.002);
     ng.gain.exponentialRampToValueAtTime(.001,time+2.0);
@@ -414,6 +421,7 @@ const DEFS={
       if(s.clockId!==clockId||s.count!==count||s.lines!==lines){
         s.clockId=clockId; s.count=count; s.lines=lines; s.lastScan=t;
       }
+      if(t-s.lastScan>0.5) s.lastScan=t;      // bỏ backlog khi tab vừa được đánh thức (chống bùng nổ)
       const horizon=t+LOOKAHEAD, trig=[], phases=[];
       for(let i=0;i<count;i++){
         const per=base*(1+d*i);
@@ -548,7 +556,7 @@ const DEFS={
     } },
   bell:{ title:"BELL", color:"#ffb454", ins:{trig:"trig"}, outs:{out:"audio"},
     params:[
-      {k:"gain",label:"gain",type:"range",min:0,max:1,step:.05,v:.5},
+      {k:"gain",label:"gain",type:"range",min:0,max:1,step:.05,v:.35},
       {k:"spread",label:"stereo",type:"range",min:0,max:1,step:.05,v:.6},
     ],
     eval(n,t,inp){
@@ -1085,8 +1093,8 @@ function buildRandom(){
   bus.stopPad(); bus.stopNoise();
   clearGraph();
   const scale=R.pick(["pentatonic","pentatonic","major","japanese"]);
-  const root=R.pick(Object.keys(ROOTS));
-  const sc=addNode("scale",40,40,{scale,root,oct:R.pick([2,2,3])});
+  const root=R.pick(["C","C","D","D","E","F","G"]);   // ưu tiên gốc trầm, tránh chói
+  const sc=addNode("scale",40,40,{scale,root,oct:2});
   const dr=addNode("drift",40,240,{rings:R.rint(7,12),period:R.pick([4,5,6]),
         inc:R.rint(3,7),lines:R.chance(.25)?2:1});
   const as=addNode("assign",300,120,{map:"ordered",vel:R.pick([.5,.55,.6])});
@@ -1099,7 +1107,7 @@ function buildRandom(){
   const ao=addNode("audioout",1020,60); C(lead,"out",ao,"in","audio");
 
   // lớp phụ (độc lập)
-  if(R.chance(.5)){
+  if(R.chance(.35)){
     const pb=addNode("prob",520,300,{chance:R.rint(20,35)});
     const ec=addNode("echo",720,320,{delay:R.pick([.25,.3,.35]),vel:R.rint(50,65)});
     const be=addNode("bell",940,300,{gain:R.pick([.3,.4])});
@@ -1154,7 +1162,7 @@ const vp={
   cv:document.getElementById("vpCanvas"),
   glow:.5, trail:.35, hueShift:0,
   mode:"rings", shape:"circle", links:0, particlesAmt:0,
-  flashes:{}, pending:[], spawnQ:[], parts:[], lastT:0,
+  flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
   schedule(ring,time){ this.pending.push({ring,time}); },
   draw(t){
     const dt=clamp(t-this.lastT,0,.05); this.lastT=t;
@@ -1236,7 +1244,8 @@ const vp={
       }
     }
 
-    /* ---- balls ---- */
+    /* ---- balls (bloom cộng sáng) ---- */
+    ctx.globalCompositeOperation="lighter";
     for(let i=0;i<count;i++){
       const p=pos[i], fl=this.flashes[i]||0;
       const hue=hueBase+i*(90/Math.max(1,count-1));
@@ -1249,11 +1258,19 @@ const vp={
       ctx.fillStyle=`hsl(${hue} 90% ${68+fl*25}%)`;
       drawShape(ctx,p.x,p.y,2.5+this.glow*1.5+fl*3,this.shape);
       if(fl>0) this.flashes[i]=Math.max(0,fl-0.06);
-      if(this.particlesAmt>0.02&&this.spawnQ.includes(i)) this.spawn(p.x,p.y,hue);
+      if(this.spawnQ.includes(i)){                 // vừa va chạm → burst + ripple
+        if(this.particlesAmt>0.02) this.spawn(p.x,p.y,hue);
+        this.ripples.push({x:p.x,y:p.y,hue,life:1});
+      }
+      if(this.particlesAmt>0.02&&Math.random()<this.particlesAmt*0.7)
+        this.emitTrail(p.x,p.y,hue);               // trail khi di chuyển
     }
     this.spawnQ.length=0;
 
+    this.drawTrails(ctx,dt);
     this.drawParticles(ctx,dt);
+    this.drawRipples(ctx,dt);
+    ctx.globalCompositeOperation="source-over";
 
     /* ---- trigger lines ---- */
     const lines=Math.max(1,(drift.p.lines|0)||1);
@@ -1270,13 +1287,17 @@ const vp={
       ctx.beginPath(); ctx.moveTo(cx,14); ctx.lineTo(cx,h-10); ctx.stroke();
     }
   },
-  spawn(x,y,hue){
-    const n=Math.round(2+this.particlesAmt*6);
+  spawn(x,y,hue){                                  // burst khi va chạm
+    const n=Math.round(3+this.particlesAmt*8);
     for(let k=0;k<n;k++){
-      const a=Math.random()*2*Math.PI, sp=15+Math.random()*55;
+      const a=Math.random()*2*Math.PI, sp=25+Math.random()*70;
       this.parts.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1,hue});
     }
-    if(this.parts.length>320) this.parts.splice(0,this.parts.length-320);
+    if(this.parts.length>360) this.parts.splice(0,this.parts.length-360);
+  },
+  emitTrail(x,y,hue){                              // đốm trail theo bóng di chuyển
+    this.trails.push({x:x+(Math.random()-.5)*3,y:y+(Math.random()-.5)*3,life:.7,hue});
+    if(this.trails.length>400) this.trails.splice(0,this.trails.length-400);
   },
   drawParticles(ctx,dt){
     for(let i=this.parts.length-1;i>=0;i--){
@@ -1287,6 +1308,25 @@ const vp={
       if(p.life<=0){ this.parts.splice(i,1); continue; }
       ctx.fillStyle=`hsla(${p.hue} 90% 75% / ${(p.life*0.8).toFixed(3)})`;
       ctx.beginPath(); ctx.arc(p.x,p.y,1+p.life*1.6,0,Math.PI*2); ctx.fill();
+    }
+  },
+  drawTrails(ctx,dt){
+    for(let i=this.trails.length-1;i>=0;i--){
+      const p=this.trails[i];
+      p.life-=dt*1.4;
+      if(p.life<=0){ this.trails.splice(i,1); continue; }
+      ctx.fillStyle=`hsla(${p.hue} 85% 72% / ${(p.life*0.5).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.life*1.8,0,Math.PI*2); ctx.fill();
+    }
+  },
+  drawRipples(ctx,dt){
+    for(let i=this.ripples.length-1;i>=0;i--){
+      const r=this.ripples[i];
+      r.life-=dt*1.6;
+      if(r.life<=0){ this.ripples.splice(i,1); continue; }
+      ctx.strokeStyle=`hsla(${r.hue} 90% 72% / ${(r.life*0.5).toFixed(3)})`;
+      ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.arc(r.x,r.y,6+(1-r.life)*46,0,Math.PI*2); ctx.stroke();
     }
   }
 };
@@ -1654,6 +1694,11 @@ function loop(){
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"){   // quay lại tab: reset đồng hồ quét + xoá backlog hình
+    clockId++; vp.pending.length=0; vp.flashes={}; vp.lastT=now();
+  }
+});
 window.addEventListener("resize",drawWires);
 setTimeout(drawWires,50);
 </script>
