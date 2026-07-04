@@ -52,9 +52,10 @@
             background-size:26px 26px}
   #paneWrap.panning{cursor:grabbing}
   #pane{position:absolute;width:6000px;height:4000px;transform-origin:0 0}
+  #wireFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
   #wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   #wires{overflow:visible}
-  #wires path.wire{fill:none;stroke-width:2;opacity:.85;stroke-dasharray:6 6;animation:flow .6s linear infinite}
+  #wires path.wire{display:none}   /* dây vẽ bằng canvas #wireFx cho mượt; SVG chỉ giữ path.hit để click ngắt */
   #wires path.hit{fill:none;stroke:transparent;stroke-width:12;pointer-events:stroke;cursor:pointer}
   @keyframes flow{to{stroke-dashoffset:-16}}
   #hint{position:absolute;bottom:8px;left:12px;color:var(--dim);font-size:10px;pointer-events:none;z-index:5}
@@ -159,6 +160,7 @@
 <div id="split"></div>
 
 <div id="paneWrap">
+  <canvas id="wireFx"></canvas>
   <div id="pane"><svg id="wires"></svg></div>
   <span id="hint">Tab: menu node (nhấn lại để tắt) · Ctrl+Z hoàn tác · Ctrl+Shift+Z làm lại · kéo nền pan · lăn chuột zoom · click dây ngắt</span>
 </div>
@@ -945,6 +947,7 @@ function deserialize(json){
 const history={
   stack:[], idx:-1, max:60, muted:false,
   push(){
+    uiDirty=true;
     if(this.muted) return;
     const s=serialize();
     if(this.stack[this.idx]===s) return;
@@ -1564,11 +1567,44 @@ const pane=document.getElementById("pane");
 const wiresSvg=document.getElementById("wires");
 const WIRE_COLORS={notes:"var(--c-notes)",trig:"var(--c-trig)",value:"var(--c-value)",audio:"#ff8f6b",viz:"#8b7bff"};
 const view={x:0,y:0,scale:1};
+let uiDirty=true;   // giao diện node đổi → record cần chụp lại snapshot
 function applyView(){
   pane.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.scale})`;
   const g=26*view.scale;
   paneWrap.style.backgroundSize=g+"px "+g+"px";
   paneWrap.style.backgroundPosition=view.x+"px "+view.y+"px";
+  uiDirty=true;
+}
+
+// ── WIRE canvas overlay: vẽ dây bằng rAF cho mượt (thay SVG animation) ──
+const wireFx=document.getElementById("wireFx"), wireCtx=wireFx.getContext("2d");
+let _wcol=null;
+function resolveWireColor(t){
+  if(!_wcol){ const cs=getComputedStyle(document.documentElement);
+    _wcol={notes:cs.getPropertyValue("--c-notes").trim(),trig:cs.getPropertyValue("--c-trig").trim(),
+      value:cs.getPropertyValue("--c-value").trim(),audio:"#ff8f6b",viz:"#8b7bff"}; }
+  return _wcol[t]||"#888";
+}
+function drawWireFx(t){
+  const dpr=devicePixelRatio||1, W=paneWrap.clientWidth, H=paneWrap.clientHeight;
+  if(!W||!H) return;
+  if(wireFx.width!==Math.round(W*dpr)){ wireFx.width=Math.round(W*dpr); wireFx.height=Math.round(H*dpr); }
+  const g=wireCtx;
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,W,H);
+  g.save();
+  g.translate(view.x,view.y); g.scale(view.scale,view.scale);   // pane-local space
+  g.lineWidth=2; g.setLineDash([6,6]); g.globalAlpha=.85;
+  g.lineDashOffset=-((t*1000/600*16)%12);   // khớp CSS flow: -16px mỗi .6s
+  for(const e of edges){
+    const a=portPos(e.from.id,e.from.port,"out"), b=portPos(e.to.id,e.to.port,"in");
+    if(!a||!b) continue;
+    g.strokeStyle=resolveWireColor(e.t);
+    g.stroke(new Path2D(wirePath(a,b)));
+  }
+  if(tempWire){ g.strokeStyle=resolveWireColor(tempWire.t);
+    g.stroke(new Path2D(wirePath(tempWire.a,tempWire.b))); }
+  g.restore();
 }
 
 function buildNodeEl(n){
@@ -1714,28 +1750,18 @@ function wirePath(a,b){
 }
 let tempWire=null;
 function drawWires(){
+  // visuals do #wireFx (canvas) vẽ; ở đây chỉ dựng path.hit (vô hình) để click ngắt dây
   wiresSvg.innerHTML="";
   edges.forEach((e,i)=>{
     const a=portPos(e.from.id,e.from.port,"out"), b=portPos(e.to.id,e.to.port,"in");
     if(!a||!b) return;
-    const d=wirePath(a,b);
-    const p=document.createElementNS("http://www.w3.org/2000/svg","path");
-    p.setAttribute("d",d); p.setAttribute("class","wire");
-    p.style.stroke=WIRE_COLORS[e.t]||"#888";
-    wiresSvg.appendChild(p);
     const hit=document.createElementNS("http://www.w3.org/2000/svg","path");
-    hit.setAttribute("d",d); hit.setAttribute("class","hit");
+    hit.setAttribute("d",wirePath(a,b)); hit.setAttribute("class","hit");
     hit.addEventListener("pointerdown",ev=>{ev.stopPropagation();
       const idx=edges.indexOf(e); if(idx>=0) edges.splice(idx,1); drawWires(); history.push();});
     wiresSvg.appendChild(hit);
   });
-  if(tempWire){
-    const p=document.createElementNS("http://www.w3.org/2000/svg","path");
-    p.setAttribute("d",wirePath(tempWire.a,tempWire.b));
-    p.setAttribute("class","wire"); p.style.stroke=WIRE_COLORS[tempWire.t]||"#888";
-    p.style.strokeDasharray="5 4";
-    wiresSvg.appendChild(p);
-  }
+  uiDirty=true;
 }
 
 /* wire dragging */
@@ -1945,7 +1971,7 @@ const recorder={
       const r=document.body.getBoundingClientRect();
       w=Math.round(r.width*dpr); h=Math.round(r.height*dpr);
       this.ui=await snapshotUI().catch(()=>null);   // chụp lần đầu (có thể null nếu browser chặn)
-      this.uiTimer=setInterval(()=>{ snapshotUI().then(im=>this.ui=im).catch(()=>{}); },1000);
+      uiDirty=false; this.lastSnap=performance.now(); this.snapping=false;
     }else{                                          // viewport: theo backing-store dpr của canvas
       w=vp.cv.width||Math.round(vp.cv.clientWidth*dpr);
       h=vp.cv.height||Math.round(vp.cv.clientHeight*dpr);
@@ -1972,10 +1998,19 @@ const recorder={
     // xấp xỉ CSS nebulaDrift (hue-rotate -18°..24°, chu kỳ 48s) để bản ghi khớp mắt
     const drift=3+21*Math.sin(performance.now()/48000*Math.PI*2);
     if(this.mode==="app"){
-      if(this.ui) g.drawImage(this.ui,0,0,w,h);   // nền: giao diện app đã raster
-      // vẽ 2 canvas viewport live đè đúng vùng (canvas không tự raster trong foreignObject)
-      const br=document.body.getBoundingClientRect(), vr=document.getElementById("viewport").getBoundingClientRect();
+      // chụp lại giao diện chỉ khi node/param đổi (không theo timer → hết khựng định kỳ)
+      if(uiDirty && !this.snapping && performance.now()-this.lastSnap>250){
+        this.snapping=true; uiDirty=false; this.lastSnap=performance.now();
+        snapshotUI().then(im=>{this.ui=im;this.snapping=false;}).catch(()=>{this.snapping=false;});
+      }
+      if(this.ui) g.drawImage(this.ui,0,0,w,h);   // nền: giao diện app đã raster (dây đã ẩn ở CSS)
+      const br=document.body.getBoundingClientRect();
       const sx=w/br.width, sy=h/br.height;
+      // dây: ghép canvas #wireFx (mượt) đúng vùng node graph
+      const pr=paneWrap.getBoundingClientRect();
+      g.drawImage(wireFx,(pr.left-br.left)*sx,(pr.top-br.top)*sy,pr.width*sx,pr.height*sy);
+      // 2 canvas viewport live đè đúng vùng (canvas không tự raster trong foreignObject)
+      const vr=document.getElementById("viewport").getBoundingClientRect();
       const x=(vr.left-br.left)*sx, y=(vr.top-br.top)*sy, vw=vr.width*sx, vh=vr.height*sy;
       g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
       g.drawImage(vp.bg,x,y,vw,vh);
@@ -2059,6 +2094,7 @@ function loop(){
   for(const n of nodes.values())
     if(n.meterEl&&n.state.meter!==undefined) n.meterEl.textContent=n.state.meter.toFixed(2);
   vp.draw(t);
+  drawWireFx(t);
   recorder.frame();
   requestAnimationFrame(loop);
 }
