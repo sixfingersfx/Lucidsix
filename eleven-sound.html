@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lucid Rhythms — Node Graph v7</title>
+<title>Eleven Sound</title>
 <style>
   :root{
     --bg:#080b14; --panel:#111726; --panel2:#0d1220; --line:#1f2a44;
@@ -25,13 +25,23 @@
   header button:hover{color:var(--ink);border-color:var(--dim)}
   #playBtn{border-color:var(--accent);color:var(--accent)}
   #playBtn.on{background:var(--accent);color:#04121a}
+  #recBtn{border-color:#e0464b;color:#e0464b}
+  #recBtn.rec{background:#e0464b;color:#fff;animation:recPulse 1s infinite}
+  @keyframes recPulse{50%{opacity:.5}}
   .spacer{flex:1}
   .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .grp .lbl{color:var(--dim);font-size:10px;letter-spacing:.1em}
 
   #main{flex:1;display:flex;min-height:0}
-  #viewport{width:40%;min-width:300px;flex:none;position:relative;
+  #viewport{width:50%;min-width:300px;flex:none;position:relative;
             border-right:1px solid var(--line);background:#05070d}
+  /* Simple mode: ẩn editor, viewport full */
+  body.simple #split, body.simple #paneWrap{display:none}
+  body.simple #viewport{width:100%;border-right:none}
+  body.simple #arrangeBtn, body.simple #addBtn,
+  body.simple #saveBtn, body.simple #loadBtn{display:none}   /* Random giữ lại trong Simple */
+  #split{flex:none;width:6px;background:var(--line);cursor:col-resize}
+  #split:hover,#split.drag{background:var(--accent)}
   #viewport canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   #vpBg{z-index:0;animation:nebulaDrift 48s ease-in-out infinite alternate} #vpCanvas{z-index:1}
   @keyframes nebulaDrift{from{filter:hue-rotate(-18deg) brightness(.95)} to{filter:hue-rotate(24deg) brightness(1.12)}}
@@ -39,6 +49,7 @@
   @media (max-width:800px){
     #main{flex-direction:column}
     #viewport{width:100%;min-width:0;height:220px;border-right:none;border-bottom:1px solid var(--line)}
+    #split{width:auto;height:6px;cursor:row-resize}
   }
 
   #paneWrap{flex:1;overflow:hidden;position:relative;cursor:grab;
@@ -46,9 +57,10 @@
             background-size:26px 26px}
   #paneWrap.panning{cursor:grabbing}
   #pane{position:absolute;width:6000px;height:4000px;transform-origin:0 0}
+  #wireFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
   #wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   #wires{overflow:visible}
-  #wires path.wire{fill:none;stroke-width:2;opacity:.85;stroke-dasharray:6 6;animation:flow .6s linear infinite}
+  #wires path.wire{display:none}   /* dây vẽ bằng canvas #wireFx cho mượt; SVG chỉ giữ path.hit để click ngắt */
   #wires path.hit{fill:none;stroke:transparent;stroke-width:12;pointer-events:stroke;cursor:pointer}
   @keyframes flow{to{stroke-dashoffset:-16}}
   #hint{position:absolute;bottom:8px;left:12px;color:var(--dim);font-size:10px;pointer-events:none;z-index:5}
@@ -98,6 +110,7 @@
   #palette{position:fixed;z-index:50;width:232px;max-height:350px;background:var(--panel2);
            border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;
            box-shadow:0 12px 34px rgba(0,0,0,.65)}
+  #palette[hidden]{display:none}   /* CSS display:flex đè [hidden] → ép ẩn đúng */
   #palSearch{margin:8px;padding:5px 8px;background:var(--panel);border:1px solid var(--line);
              border-radius:3px;color:var(--ink);font-family:var(--mono);font-size:12px;outline:none}
   #palSearch:focus{border-color:var(--dim)}
@@ -112,29 +125,41 @@
 <body>
 
 <header>
-  <h1><b>LUCID</b> · NODE GRAPH v7</h1>
-  <button id="playBtn">▶ Âm thanh</button>
+  <h1><b>ELEVEN</b> SOUND</h1>
+  <button id="playBtn">▶ Sound</button>
+  <select id="recMode" title="Capture mode">
+    <option value="viewport" selected>🎬 Viewport</option>
+    <option value="app">🎬 Full app</option>
+  </select>
+  <select id="recSize" title="Record size (viewport)">
+    <option value="panel" selected>Panel</option>
+    <option value="16:9">16:9 · 1080p</option>
+    <option value="1:1">1:1 · 1080</option>
+    <option value="9:16">9:16 · 1080</option>
+  </select>
+  <button id="recBtn">● Rec</button>
+  <button id="modeBtn" title="Switch Simple / Pro">🎛 Pro</button>
   <div class="grp">
     <span class="lbl">PRESET</span>
     <select id="presetSel">
-      <option value="lucid" selected>Lucid (ref)</option>
-      <option value="cosmos">Cosmos (space)</option>
-      <option value="calm">Êm dịu (v1)</option>
-      <option value="hoatau">Hoà tấu (5 layer)</option>
-      <option value="deep">Đêm sâu</option>
-      <option value="musicbox">Hộp nhạc</option>
-      <option value="thien">Thiền</option>
+      <option value="lucid">Lucid (ref)</option>
+      <option value="cosmos" selected>Cosmos (space)</option>
+      <option value="calm">Calm (v1)</option>
+      <option value="hoatau">Ensemble (5 layers)</option>
+      <option value="deep">Deep Night</option>
+      <option value="musicbox">Music Box</option>
+      <option value="thien">Zen</option>
       <option value="default">Dreamscape</option>
       <option value="rain">Rain</option>
     </select>
-    <button id="saveBtn">Lưu JSON</button>
-    <button id="loadBtn">Mở JSON</button>
+    <button id="saveBtn">Save JSON</button>
+    <button id="loadBtn">Load JSON</button>
     <input type="file" id="loadFile" accept=".json" style="display:none">
   </div>
   <span class="spacer"></span>
-  <button id="randBtn">🎲 Ngẫu nhiên</button>
+  <button id="randBtn">🎲 Random</button>
   <button id="randVizBtn">🎲 Visual</button>
-  <button id="arrangeBtn">⤢ Sắp xếp</button>
+  <button id="arrangeBtn">⤢ Arrange</button>
   <button id="addBtn">+ Node (Tab)</button>
 </header>
 
@@ -145,14 +170,17 @@
   <span id="vpLabel">VIEWPORT — PHASE DRIFT · audio-clock scheduled</span>
 </div>
 
+<div id="split"></div>
+
 <div id="paneWrap">
+  <canvas id="wireFx"></canvas>
   <div id="pane"><svg id="wires"></svg></div>
-  <span id="hint">Tab: menu node (nhấn lại để tắt) · Ctrl+Z hoàn tác · Ctrl+Shift+Z làm lại · kéo nền pan · lăn chuột zoom · click dây ngắt</span>
+  <span id="hint">Tab: node menu (press again to close) · Ctrl+Z undo · Ctrl+Shift+Z redo · drag background to pan · scroll to zoom · click a wire to cut</span>
 </div>
 </div>
 
 <div id="palette" hidden>
-  <input id="palSearch" placeholder="tìm node…" autocomplete="off">
+  <input id="palSearch" placeholder="Search node…" autocomplete="off">
   <div id="palList"></div>
 </div>
 
@@ -191,6 +219,8 @@ const bus={
     this.tone2.type='lowpass'; this.tone2.frequency.value=9500; this.tone2.Q.value=.5;
     this.master.connect(this.tone); this.tone.connect(this.tone2);
     this.tone2.connect(this.comp); this.comp.connect(ctx.destination);
+    // tap audio ra MediaStream để record (song song với loa)
+    this.recDest=ctx.createMediaStreamDestination(); this.comp.connect(this.recDest);
     // reverb send: Gain -> pre-delay -> Convolver(procedural IR) -> reverbGain -> master
     this.reverbSend=ctx.createGain(); this.reverbSend.gain.value=1;
     this.preDelay=ctx.createDelay(0.2); this.preDelay.delayTime.value=.03;  // cảm giác không gian lớn
@@ -930,6 +960,7 @@ function deserialize(json){
 const history={
   stack:[], idx:-1, max:60, muted:false,
   push(){
+    uiDirty=true;
     if(this.muted) return;
     const s=serialize();
     if(this.stack[this.idx]===s) return;
@@ -1383,20 +1414,21 @@ const vp={
     const drift=[...nodes.values()].find(n=>n.type==="drift");
     if(!drift||!drift.state.phases){ this.drawParticles(ctx,dt); this.spawnQ.length=0; return; }
     const phases=drift.state.phases, count=phases.length;
-    const cx=w/2, cy=h/2, maxR=Math.min(w,h)/2-14;
+    const FILL=0.72;   // thu nhỏ foreground cho thoáng (nền nebula giữ nguyên)
+    const cx=w/2, cy=h/2, maxR=(Math.min(w,h)/2-14)*FILL;
     const hueBase=185+this.hueShift*130;
     if(this.boomAt){ this.ripples.push({x:cx,y:cy,hue:hueBase+40,life:1,big:true}); this.boomAt=false; }
 
     /* ---- positions per mode ---- */
     const pos=[];
     if(this.mode==="pendulum"){
-      const amp=w*0.38, top=24, bot=h-16;
+      const amp=w*0.38*FILL, top=24, bot=h-16;
       for(let i=0;i<count;i++){
         const y=count===1?cy:top+(bot-top)*i/(count-1);
         pos.push({x:cx+Math.sin(phases[i]*2*Math.PI)*amp, y});
       }
     }else if(this.mode==="dna"){
-      const R=h*0.30, mx=34, span=w-68;
+      const R=h*0.30*FILL, mx=34, span=w-68;
       for(let i=0;i<count;i++){
         const x=count===1?cx:mx+span*i/(count-1);
         const s=Math.sin(phases[i]*2*Math.PI)*R;
@@ -1549,11 +1581,44 @@ const pane=document.getElementById("pane");
 const wiresSvg=document.getElementById("wires");
 const WIRE_COLORS={notes:"var(--c-notes)",trig:"var(--c-trig)",value:"var(--c-value)",audio:"#ff8f6b",viz:"#8b7bff"};
 const view={x:0,y:0,scale:1};
+let uiDirty=true;   // giao diện node đổi → record cần chụp lại snapshot
 function applyView(){
   pane.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.scale})`;
   const g=26*view.scale;
   paneWrap.style.backgroundSize=g+"px "+g+"px";
   paneWrap.style.backgroundPosition=view.x+"px "+view.y+"px";
+  uiDirty=true;
+}
+
+// ── WIRE canvas overlay: vẽ dây bằng rAF cho mượt (thay SVG animation) ──
+const wireFx=document.getElementById("wireFx"), wireCtx=wireFx.getContext("2d");
+let _wcol=null;
+function resolveWireColor(t){
+  if(!_wcol){ const cs=getComputedStyle(document.documentElement);
+    _wcol={notes:cs.getPropertyValue("--c-notes").trim(),trig:cs.getPropertyValue("--c-trig").trim(),
+      value:cs.getPropertyValue("--c-value").trim(),audio:"#ff8f6b",viz:"#8b7bff"}; }
+  return _wcol[t]||"#888";
+}
+function drawWireFx(t){
+  const dpr=devicePixelRatio||1, W=paneWrap.clientWidth, H=paneWrap.clientHeight;
+  if(!W||!H) return;
+  if(wireFx.width!==Math.round(W*dpr)){ wireFx.width=Math.round(W*dpr); wireFx.height=Math.round(H*dpr); }
+  const g=wireCtx;
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,W,H);
+  g.save();
+  g.translate(view.x,view.y); g.scale(view.scale,view.scale);   // pane-local space
+  g.lineWidth=2; g.setLineDash([6,6]); g.globalAlpha=.85;
+  g.lineDashOffset=-((t*1000/600*16)%12);   // khớp CSS flow: -16px mỗi .6s
+  for(const e of edges){
+    const a=portPos(e.from.id,e.from.port,"out"), b=portPos(e.to.id,e.to.port,"in");
+    if(!a||!b) continue;
+    g.strokeStyle=resolveWireColor(e.t);
+    g.stroke(new Path2D(wirePath(a,b)));
+  }
+  if(tempWire){ g.strokeStyle=resolveWireColor(tempWire.t);
+    g.stroke(new Path2D(wirePath(tempWire.a,tempWire.b))); }
+  g.restore();
 }
 
 function buildNodeEl(n){
@@ -1561,9 +1626,9 @@ function buildNodeEl(n){
   el.className="node"; el.style.left=n.x+"px"; el.style.top=n.y+"px"; el.dataset.id=n.id;
   const head=document.createElement("div"); head.className="head";
   head.innerHTML=`<span class="dot" style="background:${n.def.color}"></span>${n.def.title}`+
-    `<span class="tools"><span class="tbtn info" title="thông tin">ⓘ</span>`+
-    `<span class="tbtn bypass" title="bypass (tắt/bật)">⊘</span>`+
-    `<span class="x" title="xoá">×</span></span>`;
+    `<span class="tools"><span class="tbtn info" title="info">ⓘ</span>`+
+    `<span class="tbtn bypass" title="bypass">⊘</span>`+
+    `<span class="x" title="delete">×</span></span>`;
   el.appendChild(head);
   const body=document.createElement("div"); body.className="body";
   for(const port in n.def.ins){
@@ -1699,28 +1764,18 @@ function wirePath(a,b){
 }
 let tempWire=null;
 function drawWires(){
+  // visuals do #wireFx (canvas) vẽ; ở đây chỉ dựng path.hit (vô hình) để click ngắt dây
   wiresSvg.innerHTML="";
   edges.forEach((e,i)=>{
     const a=portPos(e.from.id,e.from.port,"out"), b=portPos(e.to.id,e.to.port,"in");
     if(!a||!b) return;
-    const d=wirePath(a,b);
-    const p=document.createElementNS("http://www.w3.org/2000/svg","path");
-    p.setAttribute("d",d); p.setAttribute("class","wire");
-    p.style.stroke=WIRE_COLORS[e.t]||"#888";
-    wiresSvg.appendChild(p);
     const hit=document.createElementNS("http://www.w3.org/2000/svg","path");
-    hit.setAttribute("d",d); hit.setAttribute("class","hit");
+    hit.setAttribute("d",wirePath(a,b)); hit.setAttribute("class","hit");
     hit.addEventListener("pointerdown",ev=>{ev.stopPropagation();
       const idx=edges.indexOf(e); if(idx>=0) edges.splice(idx,1); drawWires(); history.push();});
     wiresSvg.appendChild(hit);
   });
-  if(tempWire){
-    const p=document.createElementNS("http://www.w3.org/2000/svg","path");
-    p.setAttribute("d",wirePath(tempWire.a,tempWire.b));
-    p.setAttribute("class","wire"); p.style.stroke=WIRE_COLORS[tempWire.t]||"#888";
-    p.style.strokeDasharray="5 4";
-    wiresSvg.appendChild(p);
-  }
+  uiDirty=true;
 }
 
 /* wire dragging */
@@ -1788,7 +1843,7 @@ paneWrap.addEventListener("wheel",e=>{
 const PALETTE_GROUPS=[
   ["SOURCES",["scale","drift","lfo","activity"]],
   ["PROCESSORS",["assign","humanize","prob","echo","ringfilter","transpose","remap"]],
-  ["SINK · ÂM THANH",["pluck","marimba","bell","bass","pad","sub","noise","drop","master"]],
+  ["SINK · AUDIO",["pluck","marimba","bell","bass","pad","sub","noise","drop","master"]],
   ["SINK · VISUAL",["glow","trail","hue","style","shape","links","particles"]],
   ["OUTPUT",["audioout","visualout"]],
 ];
@@ -1829,6 +1884,11 @@ function closePalette(){ pal.hidden=true; palOpen=false; }
 palSearch.addEventListener("input",()=>buildPalette(palSearch.value));
 palSearch.addEventListener("keydown",e=>{ if(e.key==="Tab"){ e.preventDefault(); closePalette(); } });
 document.addEventListener("keydown",e=>{
+  if(e.code==="Space"){                    // Space: play/pause (bỏ qua khi đang gõ)
+    const ae=document.activeElement, tag=ae&&ae.tagName;
+    if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"||(ae&&ae.isContentEditable)) return;
+    e.preventDefault(); playBtn.click(); return;
+  }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){
     e.preventDefault();
     e.shiftKey?history.redo():history.undo();
@@ -1838,6 +1898,7 @@ document.addEventListener("keydown",e=>{
     e.preventDefault(); history.redo(); return;
   }
   if(e.key==="Tab"){
+    if(document.body.classList.contains("simple")) return;   // Simple mode: không có editor
     e.preventDefault();
     if(palOpen){ closePalette(); return; }
     const ae=document.activeElement;
@@ -1865,14 +1926,13 @@ document.getElementById("randVizBtn").addEventListener("click",()=>{
 document.getElementById("presetSel").addEventListener("change",e=>{
   bus.stopPad(); bus.stopNoise();
   PRESETS[e.target.value]?.();
+  autoArrange();                  // xếp gọn như mode random (autoArrange đã drawWires + history.push)
   clockId++;                      // reset drift scan cleanly
-  history.push();
-  setTimeout(drawWires,30);
 });
 document.getElementById("saveBtn").addEventListener("click",()=>{
   const blob=new Blob([serialize()],{type:"application/json"});
   const a=document.createElement("a");
-  a.href=URL.createObjectURL(blob); a.download="lucid-graph.json"; a.click();
+  a.href=URL.createObjectURL(blob); a.download="eleven-sound-graph.json"; a.click();
   URL.revokeObjectURL(a.href);
 });
 document.getElementById("loadBtn").addEventListener("click",()=>document.getElementById("loadFile").click());
@@ -1880,23 +1940,196 @@ document.getElementById("loadFile").addEventListener("change",e=>{
   const f=e.target.files[0]; if(!f) return;
   const r=new FileReader();
   r.onload=()=>{ try{ bus.stopPad(); bus.stopNoise(); deserialize(r.result); clockId++; history.push(); }
-                 catch(err){ alert("File JSON không hợp lệ"); } };
+                 catch(err){ alert("Invalid JSON file"); } };
   r.readAsText(f); e.target.value="";
 });
 const playBtn=document.getElementById("playBtn");
 playBtn.addEventListener("click",async()=>{
   if(!bus.ready){ await bus.init(); clockId++;   // switch to audio clock
-    playBtn.textContent="■ Đang phát"; playBtn.classList.add("on"); return; }
+    playBtn.textContent="■ Playing"; playBtn.classList.add("on"); return; }
   if(bus.ctx.state==="running"){ await bus.ctx.suspend();
-    playBtn.textContent="▶ Âm thanh"; playBtn.classList.remove("on"); }
+    playBtn.textContent="▶ Sound"; playBtn.classList.remove("on"); }
   else{ await bus.ctx.resume(); clockId++;
-    playBtn.textContent="■ Đang phát"; playBtn.classList.add("on"); }
+    playBtn.textContent="■ Playing"; playBtn.classList.add("on"); }
 });
 
+// ── RECORD / EXPORT ─────────────────────────────────────────────
+// rasterize toàn giao diện app (node graph là DOM) qua SVG foreignObject — không cần lib, không popup
+function snapshotUI(){
+  return new Promise((resolve,reject)=>{
+    const el=document.body, r=el.getBoundingClientRect();
+    const w=Math.max(1,Math.ceil(r.width)), h=Math.max(1,Math.ceil(r.height));
+    const css=[...document.querySelectorAll("style")].map(s=>s.textContent).join("\n");
+    const clone=el.cloneNode(true);
+    clone.querySelectorAll("script").forEach(n=>n.remove());
+    clone.style.width=w+"px"; clone.style.height=h+"px";
+    const html=new XMLSerializer().serializeToString(clone);
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">`+
+      `<foreignObject x="0" y="0" width="${w}" height="${h}">`+
+      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px"><style>${css}</style>${html}</div>`+
+      `</foreignObject></svg>`;
+    const img=new Image();
+    const to=setTimeout(()=>{ img.onload=img.onerror=null; reject(new Error("snapshot timeout")); },1500);
+    img.onload=()=>{ clearTimeout(to); resolve(img); };
+    img.onerror=()=>{ clearTimeout(to); reject(new Error("snapshot load error")); };
+    img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+  });
+}
+const recorder={
+  active:false, mode:"viewport", mr:null, chunks:[], stream:null, recCv:null, recCtx:null,
+  ui:null, uiTimer:0,
+  async start(mode){
+    this.mode=mode; this.chunks=[]; this.ui=null;
+    if(!bus.ready){ await bus.init(); clockId++;
+      playBtn.textContent="■ Playing"; playBtn.classList.add("on"); }
+    else if(bus.ctx.state!=="running"){ await bus.ctx.resume(); clockId++;
+      playBtn.textContent="■ Playing"; playBtn.classList.add("on"); }
+    const dpr=devicePixelRatio||1;
+    let w,h;
+    if(mode==="app"){
+      const r=document.body.getBoundingClientRect();
+      w=Math.round(r.width*dpr); h=Math.round(r.height*dpr);
+      this.ui=await snapshotUI().catch(()=>null);   // chụp lần đầu (có thể null nếu browser chặn)
+      uiDirty=false; this.lastSnap=performance.now(); this.snapping=false;
+    }else{                                          // viewport: theo tỉ lệ chọn (recSize) hoặc panel
+      this.recSize=recSize.value;
+      const SZ={"16:9":[1920,1080],"1:1":[1080,1080],"9:16":[1080,1920]}[this.recSize];
+      if(SZ){ w=SZ[0]; h=SZ[1]; }
+      else{ w=vp.cv.width||Math.round(vp.cv.clientWidth*dpr);   // panel: giữ backing-store dpr
+            h=vp.cv.height||Math.round(vp.cv.clientHeight*dpr); }
+    }
+    this.recCv=Object.assign(document.createElement("canvas"),{width:w,height:h});
+    this.recCtx=this.recCv.getContext("2d");
+    const videoStream=this.recCv.captureStream(30);
+    const audioTrack=bus.recDest.stream.getAudioTracks()[0];
+    this.stream=new MediaStream([...videoStream.getVideoTracks(), audioTrack]);
+    const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
+      .find(m=>MediaRecorder.isTypeSupported(m))||"video/webm";
+    this.mr=new MediaRecorder(this.stream,{mimeType:mime,videoBitsPerSecond:16e6,audioBitsPerSecond:192000});
+    this.mr.ondataavailable=e=>{ if(e.data&&e.data.size) this.chunks.push(e.data); };
+    this.mr.onstop=()=>this._save();
+    this.mr.start();
+    this.active=true;
+    recBtn.textContent="■ Stop"; recBtn.classList.add("rec");
+  },
+  frame(){                       // gọi trong loop() — composite từng khung
+    if(!this.active||!this.recCtx) return;
+    const g=this.recCtx, w=this.recCv.width, h=this.recCv.height;
+    g.globalCompositeOperation="source-over";
+    g.fillStyle="#000"; g.fillRect(0,0,w,h);
+    // xấp xỉ CSS nebulaDrift (hue-rotate -18°..24°, chu kỳ 48s) để bản ghi khớp mắt
+    const drift=3+21*Math.sin(performance.now()/48000*Math.PI*2);
+    if(this.mode==="app"){
+      // chụp lại giao diện chỉ khi node/param đổi (không theo timer → hết khựng định kỳ)
+      if(uiDirty && !this.snapping && performance.now()-this.lastSnap>250){
+        this.snapping=true; uiDirty=false; this.lastSnap=performance.now();
+        snapshotUI().then(im=>{this.ui=im;this.snapping=false;}).catch(()=>{this.snapping=false;});
+      }
+      if(this.ui) g.drawImage(this.ui,0,0,w,h);   // nền: giao diện app đã raster (dây đã ẩn ở CSS)
+      const br=document.body.getBoundingClientRect();
+      const sx=w/br.width, sy=h/br.height;
+      // dây: ghép canvas #wireFx (mượt) đúng vùng node graph
+      const pr=paneWrap.getBoundingClientRect();
+      g.drawImage(wireFx,(pr.left-br.left)*sx,(pr.top-br.top)*sy,pr.width*sx,pr.height*sy);
+      // 2 canvas viewport live đè đúng vùng (canvas không tự raster trong foreignObject)
+      const vr=document.getElementById("viewport").getBoundingClientRect();
+      const x=(vr.left-br.left)*sx, y=(vr.top-br.top)*sy, vw=vr.width*sx, vh=vr.height*sy;
+      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+      g.drawImage(vp.bg,x,y,vw,vh);
+      g.filter="none";
+      g.drawImage(vp.cv,x,y,vw,vh);
+    }else if(this.recSize && this.recSize!=="panel"){
+      // tỉ lệ tuỳ chọn: nebula phủ kín (cover) + vòng fit trọn (contain, không crop)
+      const bgR=fitRect(vp.bg.width,vp.bg.height,w,h,"cover");
+      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+      g.drawImage(vp.bg,bgR.x,bgR.y,bgR.w,bgR.h);
+      g.filter="none";
+      const vR=fitRect(vp.cv.width,vp.cv.height,w,h,"contain");
+      g.drawImage(vp.cv,vR.x,vR.y,vR.w,vR.h);
+    }else{
+      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+      g.drawImage(vp.bg,0,0,w,h);
+      g.filter="none";
+      g.drawImage(vp.cv,0,0,w,h);
+    }
+  },
+  stop(){
+    if(this.mr&&this.mr.state!=="inactive") this.mr.stop();
+    this.active=false;
+    if(this.uiTimer){ clearInterval(this.uiTimer); this.uiTimer=0; }
+    if(this.stream) this.stream.getVideoTracks().forEach(t=>t.stop());
+    recBtn.textContent="● Rec"; recBtn.classList.remove("rec");
+  },
+  _save(){
+    if(!this.chunks.length) return;
+    const blob=new Blob(this.chunks,{type:"video/webm"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a"); a.href=url;
+    a.download="eleven-sound-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+".webm";
+    a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },
+};
+// fit source (sw×sh) vào đích (dw×dh), canh giữa; mode 'cover' phủ kín, 'contain' fit trọn
+function fitRect(sw,sh,dw,dh,mode){
+  const s=mode==="cover"?Math.max(dw/sw,dh/sh):Math.min(dw/sw,dh/sh);
+  const w=sw*s, h=sh*s;
+  return {x:(dw-w)/2, y:(dh-h)/2, w, h};
+}
+const recBtn=document.getElementById("recBtn");
+const recMode=document.getElementById("recMode");
+const recSize=document.getElementById("recSize");
+recBtn.addEventListener("click",async()=>{
+  if(!recorder.active){
+    try{ await recorder.start(recMode.value); }
+    catch(err){ console.warn("record start failed:",err); recorder.stop(); }
+  } else recorder.stop();
+});
+
+// ── SIMPLE / PRO mode ──────────────────────────────────────────
+const modeBtn=document.getElementById("modeBtn");
+function setMode(simple){
+  document.body.classList.toggle("simple",simple);
+  modeBtn.textContent=simple?"🎧 Simple":"🎛 Pro";
+  try{ localStorage.elevenMode=simple?"simple":"pro"; }catch(_){}
+  if(!simple){ autoArrange(); drawWires(); }   // về Pro: đo lại offsetHeight → xếp gọn
+}
+modeBtn.addEventListener("click",()=>setMode(!document.body.classList.contains("simple")));
+
+// ── SPLITTER: kéo đổi kích thước viewport / node graph ──────────
+(()=>{
+  const split=document.getElementById("split");
+  const vpEl=document.getElementById("viewport");
+  const mainEl=document.getElementById("main");
+  let dragging=false;
+  const vertical=()=>matchMedia("(max-width:800px)").matches;   // layout column trên mobile
+  split.addEventListener("pointerdown",e=>{
+    dragging=true; split.classList.add("drag");
+    split.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  split.addEventListener("pointermove",e=>{
+    if(!dragging) return;
+    const r=mainEl.getBoundingClientRect();
+    if(vertical()){
+      const h=Math.max(120,Math.min(r.height-160, e.clientY-r.top));
+      vpEl.style.height=h+"px"; vpEl.style.width="100%";
+    }else{
+      const w=Math.max(300,Math.min(r.width-300, e.clientX-r.left));
+      vpEl.style.width=w+"px";
+    }
+    drawWires(); vp.drawSpaceBg();
+  });
+  const end=e=>{ if(!dragging)return; dragging=false; split.classList.remove("drag");
+    try{ split.releasePointerCapture(e.pointerId); }catch(_){}
+    drawWires(); vp.drawSpaceBg(); };
+  split.addEventListener("pointerup",end);
+  split.addEventListener("pointercancel",end);
+})();
+
 /* ================= main loop ================= */
-PRESETS.lucid();
+PRESETS.cosmos();       // preset mặc định
+autoArrange();          // xếp gọn (đã drawWires + history.push)
 applyView();
-history.push();
+try{ if(localStorage.elevenMode==="simple") setMode(true); }catch(_){}   // nhớ Simple/Pro
 // audio scheduler — chạy trên setInterval nên KHÔNG dừng khi tab ẩn
 function scheduler(){
   const t=now();
@@ -1909,6 +2142,8 @@ function loop(){
   for(const n of nodes.values())
     if(n.meterEl&&n.state.meter!==undefined) n.meterEl.textContent=n.state.meter.toFixed(2);
   vp.draw(t);
+  drawWireFx(t);
+  recorder.frame();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
