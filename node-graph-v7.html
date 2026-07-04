@@ -953,7 +953,7 @@ const history={
 /* ================= presets ================= */
 function buildDefault(){
   clearGraph();
-  const sc=addNode("scale",40,40), dr=addNode("drift",40,240);
+  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:45});
   const as=addNode("assign",280,120,{map:"registers"}), hu=addNode("humanize",480,120);
   const ma=addNode("marimba",700,60), be=addNode("bell",880,240,{gain:.3});
   const pb=addNode("prob",430,270,{chance:30}), ec=addNode("echo",650,250,{delay:.25,vel:60});
@@ -988,7 +988,7 @@ function buildDefault(){
 function buildRain(){
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"japanese",root:"D"});
-  const dr=addNode("drift",40,240,{rings:9,period:3,inc:9});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:33,rings:9});
   const as=addNode("assign",280,120,{vel:.6,map:"registers"}), hu=addNode("humanize",480,120,{tj:10,vj:25});
   const ma=addNode("marimba",700,60,{gain:.7}), be=addNode("bell",700,200,{gain:.2});
   const dr2=addNode("drift",40,520,{rings:3,period:9,inc:4});
@@ -1015,7 +1015,7 @@ function buildRain(){
 function buildCalm(){
   /* reproduces the v1 demo sound: one register, marimba only, big wash */
   clearGraph();
-  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{rings:7,period:5,inc:4});
+  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:40,rings:7});
   const as=addNode("assign",280,120,{map:"ordered",vel:.6});
   const hu=addNode("humanize",480,120);
   const ma=addNode("marimba",700,100);
@@ -1040,7 +1040,7 @@ function buildDeep(){
   /* minor scale, slow, bass foundation, dark violet */
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"minor",root:"A"});
-  const dr=addNode("drift",40,240,{rings:8,period:7,inc:5});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:55,rings:8});
   const as=addNode("assign",280,120,{map:"ordered",vel:.5});
   const hu=addNode("humanize",480,120,{tj:8,vj:20});
   const ma=addNode("marimba",700,80,{gain:.6});
@@ -1068,7 +1068,7 @@ function buildMusicBox(){
   /* major scale, bell lead, 2 trigger lines, sparkly */
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"major",root:"G"});
-  const dr=addNode("drift",40,240,{rings:10,period:6,inc:3,lines:2});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:36,rings:10,lines:2});
   const as=addNode("assign",280,120,{map:"ordered",vel:.45});
   const hu=addNode("humanize",480,120,{tj:4,vj:10});
   const be=addNode("bell",700,80,{gain:.55});
@@ -1095,7 +1095,7 @@ function buildThien(){
   /* very sparse, pad-dominant, long trails, ocean noise */
   clearGraph();
   const sc=addNode("scale",40,40,{root:"D"});
-  const dr=addNode("drift",40,240,{rings:5,period:10,inc:8});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:60,rings:5});
   const as=addNode("assign",280,120,{map:"ordered",vel:.5});
   const hu=addNode("humanize",480,120,{tj:12,vj:20});
   const ma=addNode("marimba",700,80,{gain:.7});
@@ -1122,7 +1122,7 @@ function buildHoaTau(){
      marimba = main; bell = prob+echo of main; bass = slowest rings -1 oct;
      pad + noise = activity of main */
   clearGraph();
-  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{rings:8,period:5,inc:5});
+  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:40,rings:8});
   const as=addNode("assign",260,120,{map:"ordered",vel:.6});
   const hu=addNode("humanize",470,120);
   const ma=addNode("marimba",900,40,{gain:.85});
@@ -1160,7 +1160,7 @@ function buildLucid(){
   /* homage to Lucid Rhythms ref: soft pluck, stereo-per-ring, long lush reverb */
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"pentatonic",root:"C",oct:2});
-  const dr=addNode("drift",40,240,{rings:9,period:6,inc:5,lines:1});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:45,rings:9,lines:1});
   const as=addNode("assign",280,120,{map:"ordered",vel:.55});
   const hu=addNode("humanize",480,120,{tj:6,vj:12});
   const pl=addNode("pluck",700,80,{gain:.75,spread:.8});
@@ -1259,8 +1259,8 @@ function buildRandom(){
   const scale=R.pick(["pentatonic","pentatonic","major","japanese"]);
   const root=R.pick(["C","C","D","D","E","F","G"]);   // ưu tiên gốc trầm, tránh chói
   const sc=addNode("scale",40,40,{scale,root,oct:2});
-  const dr=addNode("drift",40,240,{rings:R.rint(7,12),period:R.pick([4,5,6]),
-        inc:R.rint(3,7),lines:R.chance(.25)?2:1});
+  const dr=addNode("drift",40,240,{mode:R.chance(.6)?"rephase":"drift",cycle:R.pick([35,45,55]),
+        rings:R.rint(7,12),period:R.pick([4,5,6]),inc:R.rint(3,7),lines:R.chance(.25)?2:1});
   const as=addNode("assign",300,120,{map:"ordered",vel:R.pick([.5,.55,.6])});
   const hu=addNode("humanize",520,120,{tj:R.rint(4,9),vj:R.rint(10,18)});
   C(sc,"notes",as,"notes","notes"); C(dr,"trig",as,"trig","trig"); C(as,"trig",hu,"trig","trig");
