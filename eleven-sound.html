@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lucid Rhythms — Node Graph v7</title>
+<title>Eleven Sound</title>
 <style>
   :root{
     --bg:#080b14; --panel:#111726; --panel2:#0d1220; --line:#1f2a44;
@@ -118,7 +118,7 @@
 <body>
 
 <header>
-  <h1><b>LUCID</b> · NODE GRAPH v7</h1>
+  <h1><b>ELEVEN</b> SOUND</h1>
   <button id="playBtn">▶ Âm thanh</button>
   <select id="recMode" title="Chế độ quay">
     <option value="viewport" selected>🎬 Viewport</option>
@@ -2000,7 +2000,7 @@ const recorder={
     const blob=new Blob(this.chunks,{type:"video/webm"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a"); a.href=url;
-    a.download="lucid-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+".webm";
+    a.download="eleven-sound-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+".webm";
     a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
   },
 };

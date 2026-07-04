@@ -1,10 +1,10 @@
-# Lucid Rhythms — Node Graph v7
+# Eleven Sound
 
 Trình sinh **nhạc & hình ảnh polyrhythm** chạy hoàn toàn trong trình duyệt (Web Audio API, một file HTML duy nhất, không cần cài đặt). Lấy cảm hứng từ kênh *Lucid Rhythms*: các vòng quay lệch pha, mỗi khi "bóng" chạm vạch sẽ phát một nốt — tạo giai điệu thư giãn kèm hoạt hình êm dịu.
 
 ## Cách mở
 
-Mở `node-graph-v7.html` bằng **trình duyệt thật** (Chrome / Edge / Firefox), rồi bấm **▶ Âm thanh**.
+Mở `eleven-sound.html` bằng **trình duyệt thật** (Chrome / Edge / Firefox), rồi bấm **▶ Âm thanh**.
 
 > Nên mở bằng trình duyệt thật, **không** dùng preview nhúng trong VS Code — vì IDE có thể nuốt phím **Tab**.
 
@@ -20,7 +20,7 @@ Mở `node-graph-v7.html` bằng **trình duyệt thật** (Chrome / Edge / Fire
 
 ## Kiến trúc (tóm tắt)
 
-Một file `node-graph-v7.html` gồm:
+Một file `eleven-sound.html` gồm:
 - **Audio bus**: 5 lớp synth thô (marimba/pluck/bell FM, bass sine, pad, pink noise) + reverb + high-shelf làm ấm tiếng.
 - **Node graph**: `DEFS` định nghĩa node (sources / processors / sinks); `evalGraph` chạy mỗi frame với lookahead lập lịch theo audio-clock.
 - **Viewport**: canvas vẽ các vòng polyrhythm (rings / pendulum / dna) đồng bộ với âm thanh.
