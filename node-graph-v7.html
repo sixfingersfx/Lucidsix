@@ -35,6 +35,8 @@
   #main{flex:1;display:flex;min-height:0}
   #viewport{width:40%;min-width:300px;flex:none;position:relative;
             border-right:1px solid var(--line);background:#05070d}
+  #split{flex:none;width:6px;background:var(--line);cursor:col-resize}
+  #split:hover,#split.drag{background:var(--accent)}
   #viewport canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   #vpBg{z-index:0;animation:nebulaDrift 48s ease-in-out infinite alternate} #vpCanvas{z-index:1}
   @keyframes nebulaDrift{from{filter:hue-rotate(-18deg) brightness(.95)} to{filter:hue-rotate(24deg) brightness(1.12)}}
@@ -42,6 +44,7 @@
   @media (max-width:800px){
     #main{flex-direction:column}
     #viewport{width:100%;min-width:0;height:220px;border-right:none;border-bottom:1px solid var(--line)}
+    #split{width:auto;height:6px;cursor:row-resize}
   }
 
   #paneWrap{flex:1;overflow:hidden;position:relative;cursor:grab;
@@ -119,7 +122,7 @@
   <button id="playBtn">▶ Âm thanh</button>
   <select id="recMode" title="Chế độ quay">
     <option value="viewport" selected>🎬 Viewport</option>
-    <option value="screen">🎬 + Node graph</option>
+    <option value="app">🎬 Toàn app</option>
   </select>
   <button id="recBtn">● Ghi</button>
   <div class="grp">
@@ -152,6 +155,8 @@
   <canvas id="vpCanvas"></canvas>
   <span id="vpLabel">VIEWPORT — PHASE DRIFT · audio-clock scheduled</span>
 </div>
+
+<div id="split"></div>
 
 <div id="paneWrap">
   <div id="pane"><svg id="wires"></svg></div>
@@ -1904,51 +1909,89 @@ playBtn.addEventListener("click",async()=>{
 });
 
 // ── RECORD / EXPORT ─────────────────────────────────────────────
+// rasterize toàn giao diện app (node graph là DOM) qua SVG foreignObject — không cần lib, không popup
+function snapshotUI(){
+  return new Promise((resolve,reject)=>{
+    const el=document.body, r=el.getBoundingClientRect();
+    const w=Math.max(1,Math.ceil(r.width)), h=Math.max(1,Math.ceil(r.height));
+    const css=[...document.querySelectorAll("style")].map(s=>s.textContent).join("\n");
+    const clone=el.cloneNode(true);
+    clone.querySelectorAll("script").forEach(n=>n.remove());
+    clone.style.width=w+"px"; clone.style.height=h+"px";
+    const html=new XMLSerializer().serializeToString(clone);
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">`+
+      `<foreignObject x="0" y="0" width="${w}" height="${h}">`+
+      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px"><style>${css}</style>${html}</div>`+
+      `</foreignObject></svg>`;
+    const img=new Image();
+    const to=setTimeout(()=>{ img.onload=img.onerror=null; reject(new Error("snapshot timeout")); },1500);
+    img.onload=()=>{ clearTimeout(to); resolve(img); };
+    img.onerror=()=>{ clearTimeout(to); reject(new Error("snapshot load error")); };
+    img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+  });
+}
 const recorder={
   active:false, mode:"viewport", mr:null, chunks:[], stream:null, recCv:null, recCtx:null,
+  ui:null, uiTimer:0,
   async start(mode){
-    this.mode=mode; this.chunks=[];
+    this.mode=mode; this.chunks=[]; this.ui=null;
     if(!bus.ready){ await bus.init(); clockId++;
       playBtn.textContent="■ Đang phát"; playBtn.classList.add("on"); }
     else if(bus.ctx.state!=="running"){ await bus.ctx.resume(); clockId++;
       playBtn.textContent="■ Đang phát"; playBtn.classList.add("on"); }
-    let videoStream;
-    if(mode==="screen"){
-      videoStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:30},audio:false});
-      // user bấm "Stop sharing" của browser → dừng record
-      videoStream.getVideoTracks()[0].addEventListener("ended",()=>this.stop());
-    }else{
-      const w=vp.cv.width||vp.cv.clientWidth, h=vp.cv.height||vp.cv.clientHeight;
-      this.recCv=Object.assign(document.createElement("canvas"),{width:w,height:h});
-      this.recCtx=this.recCv.getContext("2d");
-      videoStream=this.recCv.captureStream(30);
+    const dpr=devicePixelRatio||1;
+    let w,h;
+    if(mode==="app"){
+      const r=document.body.getBoundingClientRect();
+      w=Math.round(r.width*dpr); h=Math.round(r.height*dpr);
+      this.ui=await snapshotUI().catch(()=>null);   // chụp lần đầu (có thể null nếu browser chặn)
+      this.uiTimer=setInterval(()=>{ snapshotUI().then(im=>this.ui=im).catch(()=>{}); },1000);
+    }else{                                          // viewport: theo backing-store dpr của canvas
+      w=vp.cv.width||Math.round(vp.cv.clientWidth*dpr);
+      h=vp.cv.height||Math.round(vp.cv.clientHeight*dpr);
     }
+    this.recCv=Object.assign(document.createElement("canvas"),{width:w,height:h});
+    this.recCtx=this.recCv.getContext("2d");
+    const videoStream=this.recCv.captureStream(30);
     const audioTrack=bus.recDest.stream.getAudioTracks()[0];
     this.stream=new MediaStream([...videoStream.getVideoTracks(), audioTrack]);
     const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
       .find(m=>MediaRecorder.isTypeSupported(m))||"video/webm";
-    this.mr=new MediaRecorder(this.stream,{mimeType:mime,videoBitsPerSecond:8e6});
+    this.mr=new MediaRecorder(this.stream,{mimeType:mime,videoBitsPerSecond:16e6,audioBitsPerSecond:192000});
     this.mr.ondataavailable=e=>{ if(e.data&&e.data.size) this.chunks.push(e.data); };
     this.mr.onstop=()=>this._save();
     this.mr.start();
     this.active=true;
     recBtn.textContent="■ Dừng"; recBtn.classList.add("rec");
   },
-  frame(){                       // gọi trong loop() — chỉ mode viewport cần composite
-    if(!this.active||this.mode!=="viewport"||!this.recCtx) return;
+  frame(){                       // gọi trong loop() — composite từng khung
+    if(!this.active||!this.recCtx) return;
     const g=this.recCtx, w=this.recCv.width, h=this.recCv.height;
     g.globalCompositeOperation="source-over";
     g.fillStyle="#000"; g.fillRect(0,0,w,h);
     // xấp xỉ CSS nebulaDrift (hue-rotate -18°..24°, chu kỳ 48s) để bản ghi khớp mắt
     const drift=3+21*Math.sin(performance.now()/48000*Math.PI*2);
-    g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
-    g.drawImage(vp.bg,0,0,w,h);
-    g.filter="none";
-    g.drawImage(vp.cv,0,0,w,h);
+    if(this.mode==="app"){
+      if(this.ui) g.drawImage(this.ui,0,0,w,h);   // nền: giao diện app đã raster
+      // vẽ 2 canvas viewport live đè đúng vùng (canvas không tự raster trong foreignObject)
+      const br=document.body.getBoundingClientRect(), vr=document.getElementById("viewport").getBoundingClientRect();
+      const sx=w/br.width, sy=h/br.height;
+      const x=(vr.left-br.left)*sx, y=(vr.top-br.top)*sy, vw=vr.width*sx, vh=vr.height*sy;
+      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+      g.drawImage(vp.bg,x,y,vw,vh);
+      g.filter="none";
+      g.drawImage(vp.cv,x,y,vw,vh);
+    }else{
+      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+      g.drawImage(vp.bg,0,0,w,h);
+      g.filter="none";
+      g.drawImage(vp.cv,0,0,w,h);
+    }
   },
   stop(){
     if(this.mr&&this.mr.state!=="inactive") this.mr.stop();
     this.active=false;
+    if(this.uiTimer){ clearInterval(this.uiTimer); this.uiTimer=0; }
     if(this.stream) this.stream.getVideoTracks().forEach(t=>t.stop());
     recBtn.textContent="● Ghi"; recBtn.classList.remove("rec");
   },
@@ -1969,6 +2012,36 @@ recBtn.addEventListener("click",async()=>{
     catch(err){ console.warn("record start failed:",err); recorder.stop(); }
   } else recorder.stop();
 });
+
+// ── SPLITTER: kéo đổi kích thước viewport / node graph ──────────
+(()=>{
+  const split=document.getElementById("split");
+  const vpEl=document.getElementById("viewport");
+  const mainEl=document.getElementById("main");
+  let dragging=false;
+  const vertical=()=>matchMedia("(max-width:800px)").matches;   // layout column trên mobile
+  split.addEventListener("pointerdown",e=>{
+    dragging=true; split.classList.add("drag");
+    split.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  split.addEventListener("pointermove",e=>{
+    if(!dragging) return;
+    const r=mainEl.getBoundingClientRect();
+    if(vertical()){
+      const h=Math.max(120,Math.min(r.height-160, e.clientY-r.top));
+      vpEl.style.height=h+"px"; vpEl.style.width="100%";
+    }else{
+      const w=Math.max(300,Math.min(r.width-300, e.clientX-r.left));
+      vpEl.style.width=w+"px";
+    }
+    drawWires(); vp.drawSpaceBg();
+  });
+  const end=e=>{ if(!dragging)return; dragging=false; split.classList.remove("drag");
+    try{ split.releasePointerCapture(e.pointerId); }catch(_){}
+    drawWires(); vp.drawSpaceBg(); };
+  split.addEventListener("pointerup",end);
+  split.addEventListener("pointercancel",end);
+})();
 
 /* ================= main loop ================= */
 PRESETS.lucid();
