@@ -25,6 +25,9 @@
   header button:hover{color:var(--ink);border-color:var(--dim)}
   #playBtn{border-color:var(--accent);color:var(--accent)}
   #playBtn.on{background:var(--accent);color:#04121a}
+  #recBtn{border-color:#e0464b;color:#e0464b}
+  #recBtn.rec{background:#e0464b;color:#fff;animation:recPulse 1s infinite}
+  @keyframes recPulse{50%{opacity:.5}}
   .spacer{flex:1}
   .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .grp .lbl{color:var(--dim);font-size:10px;letter-spacing:.1em}
@@ -114,6 +117,11 @@
 <header>
   <h1><b>LUCID</b> · NODE GRAPH v7</h1>
   <button id="playBtn">▶ Âm thanh</button>
+  <select id="recMode" title="Chế độ quay">
+    <option value="viewport" selected>🎬 Viewport</option>
+    <option value="screen">🎬 + Node graph</option>
+  </select>
+  <button id="recBtn">● Ghi</button>
   <div class="grp">
     <span class="lbl">PRESET</span>
     <select id="presetSel">
@@ -191,6 +199,8 @@ const bus={
     this.tone2.type='lowpass'; this.tone2.frequency.value=9500; this.tone2.Q.value=.5;
     this.master.connect(this.tone); this.tone.connect(this.tone2);
     this.tone2.connect(this.comp); this.comp.connect(ctx.destination);
+    // tap audio ra MediaStream để record (song song với loa)
+    this.recDest=ctx.createMediaStreamDestination(); this.comp.connect(this.recDest);
     // reverb send: Gain -> pre-delay -> Convolver(procedural IR) -> reverbGain -> master
     this.reverbSend=ctx.createGain(); this.reverbSend.gain.value=1;
     this.preDelay=ctx.createDelay(0.2); this.preDelay.delayTime.value=.03;  // cảm giác không gian lớn
@@ -1893,6 +1903,73 @@ playBtn.addEventListener("click",async()=>{
     playBtn.textContent="■ Đang phát"; playBtn.classList.add("on"); }
 });
 
+// ── RECORD / EXPORT ─────────────────────────────────────────────
+const recorder={
+  active:false, mode:"viewport", mr:null, chunks:[], stream:null, recCv:null, recCtx:null,
+  async start(mode){
+    this.mode=mode; this.chunks=[];
+    if(!bus.ready){ await bus.init(); clockId++;
+      playBtn.textContent="■ Đang phát"; playBtn.classList.add("on"); }
+    else if(bus.ctx.state!=="running"){ await bus.ctx.resume(); clockId++;
+      playBtn.textContent="■ Đang phát"; playBtn.classList.add("on"); }
+    let videoStream;
+    if(mode==="screen"){
+      videoStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:30},audio:false});
+      // user bấm "Stop sharing" của browser → dừng record
+      videoStream.getVideoTracks()[0].addEventListener("ended",()=>this.stop());
+    }else{
+      const w=vp.cv.width||vp.cv.clientWidth, h=vp.cv.height||vp.cv.clientHeight;
+      this.recCv=Object.assign(document.createElement("canvas"),{width:w,height:h});
+      this.recCtx=this.recCv.getContext("2d");
+      videoStream=this.recCv.captureStream(30);
+    }
+    const audioTrack=bus.recDest.stream.getAudioTracks()[0];
+    this.stream=new MediaStream([...videoStream.getVideoTracks(), audioTrack]);
+    const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
+      .find(m=>MediaRecorder.isTypeSupported(m))||"video/webm";
+    this.mr=new MediaRecorder(this.stream,{mimeType:mime,videoBitsPerSecond:8e6});
+    this.mr.ondataavailable=e=>{ if(e.data&&e.data.size) this.chunks.push(e.data); };
+    this.mr.onstop=()=>this._save();
+    this.mr.start();
+    this.active=true;
+    recBtn.textContent="■ Dừng"; recBtn.classList.add("rec");
+  },
+  frame(){                       // gọi trong loop() — chỉ mode viewport cần composite
+    if(!this.active||this.mode!=="viewport"||!this.recCtx) return;
+    const g=this.recCtx, w=this.recCv.width, h=this.recCv.height;
+    g.globalCompositeOperation="source-over";
+    g.fillStyle="#000"; g.fillRect(0,0,w,h);
+    // xấp xỉ CSS nebulaDrift (hue-rotate -18°..24°, chu kỳ 48s) để bản ghi khớp mắt
+    const drift=3+21*Math.sin(performance.now()/48000*Math.PI*2);
+    g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+    g.drawImage(vp.bg,0,0,w,h);
+    g.filter="none";
+    g.drawImage(vp.cv,0,0,w,h);
+  },
+  stop(){
+    if(this.mr&&this.mr.state!=="inactive") this.mr.stop();
+    this.active=false;
+    if(this.stream) this.stream.getVideoTracks().forEach(t=>t.stop());
+    recBtn.textContent="● Ghi"; recBtn.classList.remove("rec");
+  },
+  _save(){
+    if(!this.chunks.length) return;
+    const blob=new Blob(this.chunks,{type:"video/webm"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a"); a.href=url;
+    a.download="lucid-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+".webm";
+    a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },
+};
+const recBtn=document.getElementById("recBtn");
+const recMode=document.getElementById("recMode");
+recBtn.addEventListener("click",async()=>{
+  if(!recorder.active){
+    try{ await recorder.start(recMode.value); }
+    catch(err){ console.warn("record start failed:",err); recorder.stop(); }
+  } else recorder.stop();
+});
+
 /* ================= main loop ================= */
 PRESETS.lucid();
 applyView();
@@ -1909,6 +1986,7 @@ function loop(){
   for(const n of nodes.values())
     if(n.meterEl&&n.state.meter!==undefined) n.meterEl.textContent=n.state.meter.toFixed(2);
   vp.draw(t);
+  recorder.frame();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
