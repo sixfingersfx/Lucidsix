@@ -185,17 +185,18 @@ const bus={
     this.master=ctx.createGain(); this.master.gain.value=.8;
     // global warmth: high-shelf cắt cạnh + lowpass nhẹ cho bớt chói
     this.tone=ctx.createBiquadFilter();
-    this.tone.type='highshelf'; this.tone.frequency.value=3500; this.tone.gain.value=-6;
+    this.tone.type='highshelf'; this.tone.frequency.value=3500; this.tone.gain.value=-3;
     this.tone2=ctx.createBiquadFilter();
-    this.tone2.type='lowpass'; this.tone2.frequency.value=7000; this.tone2.Q.value=.5;
+    this.tone2.type='lowpass'; this.tone2.frequency.value=9500; this.tone2.Q.value=.5;
     this.master.connect(this.tone); this.tone.connect(this.tone2);
     this.tone2.connect(this.comp); this.comp.connect(ctx.destination);
-    // reverb send: GainNode -> Convolver(procedural IR) -> reverbGain -> master
+    // reverb send: Gain -> pre-delay -> Convolver(procedural IR) -> reverbGain -> master
     this.reverbSend=ctx.createGain(); this.reverbSend.gain.value=1;
+    this.preDelay=ctx.createDelay(0.2); this.preDelay.delayTime.value=.03;  // cảm giác không gian lớn
     this.convolver=ctx.createConvolver();
-    this.convolver.buffer=this.makeIR(5,1.4);
-    this.reverbGain=ctx.createGain(); this.reverbGain.gain.value=.6;
-    this.reverbSend.connect(this.convolver);
+    this.convolver.buffer=this.makeIR(6,1.7);
+    this.reverbGain=ctx.createGain(); this.reverbGain.gain.value=.65;
+    this.reverbSend.connect(this.preDelay); this.preDelay.connect(this.convolver);
     this.convolver.connect(this.reverbGain);
     this.reverbGain.connect(this.master);
     this.ready=true;
@@ -258,7 +259,7 @@ const bus={
     mg.gain.setValueAtTime(freq*1.2*(0.4+vel*0.4),time);
     mg.gain.setTargetAtTime(0,time,.12);              // slow modulator fall → bloom
     car.type='sine'; car.frequency.value=freq;
-    lp.type='lowpass'; lp.frequency.value=1800+clamp(bright,0,1)*2200; lp.Q.value=.3;
+    lp.type='lowpass'; lp.frequency.value=2400+clamp(bright,0,1)*2600; lp.Q.value=.3;
     ng.gain.setValueAtTime(0,time);
     ng.gain.linearRampToValueAtTime(vel*.5,time+.008);   // soft attack
     ng.gain.exponentialRampToValueAtTime(.001,time+1.6); // long bloom decay
@@ -267,6 +268,24 @@ const bus={
     car.connect(lp); lp.connect(ng); ng.connect(pn); pn.connect(this.master);
     const send=c.createGain(); send.gain.value=.55;      // lush reverb send
     ng.connect(send); send.connect(this.reverbSend);
+    // glassy sparkle: octave + twelfth partials (dry + reverb)
+    for(const[m,gv,dec] of [[2,.14,.9],[3,.08,.6]]){
+      const o=c.createOscillator(), gg=c.createGain();
+      o.type='sine'; o.frequency.value=freq*m;
+      gg.gain.setValueAtTime(0,time);
+      gg.gain.linearRampToValueAtTime(vel*gv,time+.005);
+      gg.gain.exponentialRampToValueAtTime(.001,time+dec);
+      o.connect(gg); gg.connect(pn); gg.connect(send);
+      o.start(time); this.cleanup([o],time+dec+.1);
+    }
+    // shimmer reverb: octave-up halo, slow attack, CHỈ vào reverb
+    const sh=c.createOscillator(), sg=c.createGain();
+    sh.type='sine'; sh.frequency.value=freq*2;
+    sg.gain.setValueAtTime(0,time);
+    sg.gain.linearRampToValueAtTime(vel*.06,time+.15);
+    sg.gain.exponentialRampToValueAtTime(.001,time+2.6);
+    sh.connect(sg); sg.connect(this.reverbSend);
+    sh.start(time); this.cleanup([sh],time+2.7);
     mod.start(time); car.start(time);
     this.cleanup([car,mod],time+1.7); this.markNote(time);
   },
@@ -317,8 +336,8 @@ const bus={
     f.type='lowpass'; f.frequency.value=700; f.Q.value=1.2;
     g.gain.value=.03;
     // ensemble: root ±detune, fifth, octave, sub — trải stereo cho rộng
-    const voices=[{mul:1,det:-7,pan:-.55},{mul:1,det:8,pan:.55},
-                  {mul:1.5,det:0,pan:.25},{mul:2,det:5,pan:-.25},{mul:.5,det:0,pan:0}];
+    const voices=[{mul:1,det:-7,pan:-.8},{mul:1,det:8,pan:.8},
+                  {mul:1.5,det:0,pan:.4},{mul:2,det:5,pan:-.4},{mul:.5,det:0,pan:0}];
     for(const v of voices){
       const o=c.createOscillator(), pn=c.createStereoPanner();
       o.type='triangle'; o.frequency.value=rootFreq*v.mul; o.detune.value=v.det;
@@ -354,7 +373,7 @@ const bus={
     const c=this.ctx, list=[];
     let base=rootFreq/4; while(base>60) base/=2; while(base<40) base*=2;   // kẹp 40–60Hz
     const g=c.createGain(), f=c.createBiquadFilter();
-    f.type='lowpass'; f.frequency.value=120; f.Q.value=.7; g.gain.value=.05;
+    f.type='lowpass'; f.frequency.value=120; f.Q.value=.7; g.gain.value=.04;
     const o1=c.createOscillator(), o2=c.createOscillator();
     o1.type='sine'; o1.frequency.value=base;
     o2.type='sine'; o2.frequency.value=base/2; o2.detune.value=3;
@@ -368,7 +387,7 @@ const bus={
   },
   setSubIntensity(v){
     if(!this.sub) return;
-    this.sub.g.gain.setTargetAtTime(.03+v*.14,this.ctx.currentTime,.6);
+    this.sub.g.gain.setTargetAtTime(.02+v*.10,this.ctx.currentTime,.6);
   },
   stopSub(){
     if(!this.sub) return;
@@ -485,13 +504,17 @@ const DEFS={
 
   drift:{ title:"PHASE DRIFT", color:"#5ee6eb", ins:{}, outs:{trig:"trig"},
     params:[
+      {k:"mode",label:"mode",type:"select",opts:["drift","rephase"],v:"drift"},
       {k:"rings",label:"rings",type:"range",min:2,max:24,step:1,v:7},
       {k:"lines",label:"lines",type:"range",min:1,max:6,step:1,v:1},
       {k:"period",label:"period s",type:"range",min:1,max:12,step:.5,v:4},
       {k:"inc",label:"drift %",type:"range",min:0,max:20,step:.5,v:6},
+      {k:"cycle",label:"cycle s",type:"range",min:20,max:120,step:5,v:45},
     ],
     eval(n,t){
       const count=n.p.rings|0, lines=Math.max(1,n.p.lines|0), base=n.p.period, d=n.p.inc/100;
+      const rephase=n.p.mode==="rephase", cyc=n.p.cycle;
+      const per=i=> rephase ? cyc/(3+i) : base*(1+d*i);   // rephase: chu kỳ hài hòa → hội tụ về 0
       const s=n.state;
       if(s.clockId!==clockId||s.count!==count||s.lines!==lines){
         s.clockId=clockId; s.count=count; s.lines=lines; s.lastScan=t;
@@ -499,16 +522,24 @@ const DEFS={
       if(t-s.lastScan>0.5) s.lastScan=t;      // bỏ backlog khi tab vừa được đánh thức (chống bùng nổ)
       const horizon=t+LOOKAHEAD, trig=[], phases=[];
       for(let i=0;i<count;i++){
-        const per=base*(1+d*i);
-        phases.push((t/per)%1);
+        const p=per(i);
+        phases.push((t/p)%1);
         for(let j=0;j<lines;j++){
           const off=j/lines;                    // crossing at phase j/lines
-          let k=Math.ceil(s.lastScan/per-off);
-          while((k+off)*per<horizon){
-            const tt=(k+off)*per;
+          let k=Math.ceil(s.lastScan/p-off);
+          while((k+off)*p<horizon){
+            const tt=(k+off)*p;
             if(tt>=s.lastScan){ trig.push({ring:i,of:count,time:tt,vel:.7}); vp.schedule(i,tt); }
             k++;
           }
+        }
+      }
+      if(rephase){                              // climax: mọi vòng trùng pha tại bội số của cycle
+        let kc=Math.ceil(s.lastScan/cyc);
+        while(kc*cyc<horizon){
+          const at=kc*cyc;
+          if(at>=s.lastScan&&at>0){ bus.playImpact(at); vp.boom(at); }
+          kc++;
         }
       }
       s.lastScan=horizon; s.phases=phases;
@@ -750,8 +781,8 @@ const DEFS={
 const DOCS={
   scale:{desc:"Sinh <b>bộ nốt</b> (tần số) từ một thang âm để các node khác chọn nốt. Đây là gốc giai điệu. Nối cổng <b>notes</b> vào NOTE ASSIGN.",
     params:"<b>scale</b>: loại thang (pentatonic dễ nghe, minor sâu, major sáng, japanese thiền).<br><b>root</b>: nốt gốc (cao/thấp).<br><b>octaves</b>: số quãng tám — nhiều hơn = dải rộng hơn."},
-  drift:{desc:"Đồng hồ <b>polyrhythm</b>: nhiều vòng quay lệch pha, mỗi khi vòng chạm vạch sẽ phát một <b>trig</b> (điểm phát nốt). Là nhịp của toàn hệ. Nối <b>trig</b> vào NOTE ASSIGN.",
-    params:"<b>rings</b>: số vòng = số 'giọng' đồng thời.<br><b>lines</b>: số vạch cắt mỗi vòng — nhiều = dày nhịp.<br><b>period s</b>: chu kỳ vòng trong cùng (giây) — nhỏ = nhanh.<br><b>drift %</b>: độ lệch chu kỳ giữa các vòng — tạo cảm giác 'trôi'."},
+  drift:{desc:"Đồng hồ <b>polyrhythm</b>: nhiều vòng quay lệch pha, mỗi khi vòng chạm vạch sẽ phát một <b>trig</b>. Nối <b>trig</b> vào NOTE ASSIGN.<br><b>mode drift</b>: lệch pha bất tận (trôi liên tục). <b>mode rephase</b>: chu kỳ hài hòa → cứ <i>cycle</i> giây mọi vòng <b>trùng pha</b> = tất cả nốt đánh cùng lúc + hình hội tụ đối xứng + cú sub-bass bùng nổ (như ref).",
+    params:"<b>mode</b>: drift / rephase.<br><b>rings</b>: số vòng.<br><b>lines</b>: số vạch mỗi vòng.<br><b>period s / drift %</b>: (mode drift) chu kỳ & độ trôi.<br><b>cycle s</b>: (mode rephase) chu kỳ hội tụ bùng nổ."},
   lfo:{desc:"Dao động chậm 0..1 hình sin theo thời gian. Dùng để <b>tự động điều biến</b> thông số khác (độ sáng, glow, hue…). Nối <b>value</b> qua REMAP rồi tới đích.",
     params:"<b>rate Hz</b>: tốc độ dao động — nhỏ = biến đổi rất chậm/thiền."},
   activity:{desc:"Đo <b>mật độ nốt</b> vừa phát (0..1) trong ~3 giây gần nhất. Càng nhiều nốt → giá trị càng cao. Dùng để pad/noise/visual phản ứng theo độ 'bận' của bản nhạc.",
@@ -1151,15 +1182,14 @@ function buildLucid(){
 function buildCosmos(){
   /* cinematic space: pad tiến hóa + sub-bass + drop + nền vũ trụ */
   clearGraph();
-  const sc=addNode("scale",40,40,{scale:"minor",root:"D",oct:2});
-  const dr=addNode("drift",40,240,{rings:10,period:5,inc:6,lines:1});
+  const sc=addNode("scale",40,40,{scale:"pentatonic",root:"D",oct:2});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:45,rings:9,lines:1});
   const as=addNode("assign",280,120,{map:"ordered",vel:.5});
   const hu=addNode("humanize",480,120,{tj:8,vj:16});
-  const pl=addNode("pluck",700,80,{gain:.7,spread:.85});
+  const pl=addNode("pluck",700,80,{gain:.7,spread:.95});
   const ac=addNode("activity",480,340);
   const rp=addNode("remap",660,320,{min:.2,max:.6}), pd=addNode("pad",880,320,{root:"D"});
-  const rs=addNode("remap",660,440,{min:.3,max:.8}),  su=addNode("sub",880,440,{root:"D"});
-  const dp=addNode("drop",880,560,{period:40,build:3});
+  const rs=addNode("remap",660,440,{min:.12,max:.4}), su=addNode("sub",880,440,{root:"D"});
   const lf=addNode("lfo",40,520,{rate:.03});
   const rg=addNode("remap",260,520,{min:.3,max:.7}), gl=addNode("glow",480,520);
   const rt=addNode("remap",260,640,{min:.4,max:.8}), tr=addNode("trail",480,640);
