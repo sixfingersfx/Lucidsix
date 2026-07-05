@@ -1296,7 +1296,7 @@ function randomVisual(){
   // nguồn value: dùng lfo/activity sẵn có, thiếu lfo thì tạo
   let lfo=[...nodes.values()].find(n=>n.type==="lfo");
   const act=[...nodes.values()].find(n=>n.type==="activity");
-  if(!lfo) lfo=addNode("lfo",40,760,{rate:R.rnd(.03,.12)});
+  if(!lfo) lfo=addNode("lfo",40,760,{rate:+R.rnd(.03,.12).toFixed(2)});
   const srcs=act?[lfo,act]:[lfo,lfo];
 
   addNode("style",300,760,{mode:R.pick(["rings","pendulum","dna","lattice","cone"])});
@@ -1360,7 +1360,7 @@ function buildRandom(){
     C(ac,"value",rn,"value","value"); C(rn,"value",no,"intensity","value");
   }
   if(leadType==="pluck"||leadType==="marimba"){
-    const lf=addNode("lfo",300,700,{rate:R.rnd(.04,.1)});
+    const lf=addNode("lfo",300,700,{rate:+R.rnd(.04,.1).toFixed(2)});
     const rb=addNode("remap",520,780,{min:.3,max:.85});
     C(lf,"value",rb,"value","value"); C(rb,"value",lead,"bright","value");
   }
@@ -1743,8 +1743,11 @@ function buildNodeEl(n){
     }else{
       const inp=document.createElement("input"); inp.type="range";
       inp.min=pr.min; inp.max=pr.max; inp.step=pr.step; inp.value=n.p[pr.k];
-      const val=document.createElement("span"); val.className="val"; val.textContent=n.p[pr.k];
-      inp.addEventListener("input",()=>{n.p[pr.k]=parseFloat(inp.value); val.textContent=inp.value;});
+      // số chữ số thập phân hiển thị = độ chính xác của step (vd step .01 -> 2 số), tránh số dài (đặc biệt LFO rate sinh random)
+      const dec=pr.step&&pr.step<1?Math.max(0,-Math.floor(Math.log10(pr.step))):0;
+      const fmt=v=>(+parseFloat(v).toFixed(dec)).toString();
+      const val=document.createElement("span"); val.className="val"; val.textContent=fmt(n.p[pr.k]);
+      inp.addEventListener("input",()=>{n.p[pr.k]=parseFloat(inp.value); val.textContent=fmt(inp.value);});
       inp.addEventListener("change",()=>history.push());
       inp.addEventListener("pointerdown",e=>e.stopPropagation());
       row.appendChild(inp); row.appendChild(val);
