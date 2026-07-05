@@ -1328,6 +1328,7 @@ function randomVisual(){
   });
   const vo=addNode("visualout",1080,760);
   if(gl) C(gl,"out",vo,"in","viz");
+  evalGraph(now());
 }
 
 function buildRandom(){
@@ -1521,6 +1522,7 @@ const vp={
       const pulse=1+Math.sin(this.camZ*0.15)*0.05;
       for(const p of pos){
         p.x=cx+(p.x-cx)*pulse; p.y=cy+(p.y-cy)*pulse;
+        if(p.r!==undefined) p.r*=pulse;
         if(p.pivotX!==undefined){ p.pivotX=cx+(p.pivotX-cx)*pulse; p.pivotY=cy+(p.pivotY-cy)*pulse; }
         if(p.y2!==undefined) p.y2=cy+(p.y2-cy)*pulse;
       }
