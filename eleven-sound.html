@@ -163,6 +163,8 @@
     <option value="30">30 min</option>
     <option value="60">60 min</option>
   </select>
+  <input type="range" id="recVol" min="0" max="1.5" step="0.05" value="1"
+    title="Âm lượng ghi âm (độc lập với loa/máy)" style="display:none">
   <button id="recBtn" style="display:none">● Rec</button>
   <button id="modeBtn" title="Switch Simple / Pro">🎛 Pro</button>
   <span id="timeLbl">0:00</span>
@@ -265,7 +267,8 @@ const bus={
     this.monitorGain=ctx.createGain(); this.monitorGain.gain.value=1;
     this.comp.connect(this.monitorGain); this.monitorGain.connect(ctx.destination);
     // tap audio ra MediaStream để record (song song với loa, trước monitorGain nên mute loa không ảnh hưởng)
-    this.recDest=ctx.createMediaStreamDestination(); this.comp.connect(this.recDest);
+    this.recGain=ctx.createGain(); this.recGain.gain.value=1;   // mức ghi âm riêng, độc lập với loa/volume máy
+    this.recDest=ctx.createMediaStreamDestination(); this.comp.connect(this.recGain); this.recGain.connect(this.recDest);
     // reverb send: Gain -> pre-delay -> Convolver(procedural IR) -> reverbGain -> master
     this.reverbSend=ctx.createGain(); this.reverbSend.gain.value=1;
     this.preDelay=ctx.createDelay(0.2); this.preDelay.delayTime.value=.03;  // cảm giác không gian lớn
@@ -2242,6 +2245,8 @@ muteBtn.addEventListener("click",()=>{
 const recBtn=document.getElementById("recBtn");
 const recSize=document.getElementById("recSize");
 const recDuration=document.getElementById("recDuration");
+const recVol=document.getElementById("recVol");
+recVol.addEventListener("input",()=>{ if(bus.ready) bus.recGain.gain.value=+recVol.value; });
 recBtn.addEventListener("click",async()=>{
   if(!recorder.active){
     try{ await recorder.start(document.body.classList.contains("simple")?"viewport":"app"); }
@@ -2260,7 +2265,7 @@ const recPassPop=document.getElementById("recPassPop");
 const recPassInput=document.getElementById("recPassInput");
 function unlockRecordUI(){
   recLockBtn.parentElement.style.display="none";
-  recBtn.style.display=""; recSize.style.display=""; recDuration.style.display="";
+  recBtn.style.display=""; recSize.style.display=""; recDuration.style.display=""; recVol.style.display="";
 }
 recLockBtn.addEventListener("click",()=>{
   recPassPop.hidden=!recPassPop.hidden;
