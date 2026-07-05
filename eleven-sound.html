@@ -1432,13 +1432,28 @@ const vp={
     const N=Math.round(w*h/2600); this.stars=[];
     for(let i=0;i<N;i++) this.stars.push({x:Math.random()*w,y:Math.random()*h,
       r:Math.random()<.12?1.4:0.7, base:0.25+Math.random()*0.55,
-      spd:0.6+Math.random()*1.8, phase:Math.random()*6.28});
+      spd:0.6+Math.random()*1.8, phase:Math.random()*6.28, z:50+Math.random()*350});
   },
-  drawStars(ctx,t){
+  drawStars(ctx,t,dt){
+    const fly=this.camera.mode==="fly";
+    if(!fly){
+      for(const s of this.stars){
+        const a=s.base*(0.5+0.5*Math.sin(t*s.spd+s.phase));
+        ctx.fillStyle=`rgba(255,255,255,${a.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill();
+      }
+      return;
+    }
+    // fly: warp-tunnel — sao tiến về phía camera, tái chế khi bay qua (độc lập hoàn toàn với pipeline pos[] của bóng nhạc)
+    const cx=this.cv.clientWidth/2, cy=this.cv.clientHeight/2, camDist=Math.max(cx,cy)*1.2;
     for(const s of this.stars){
-      const a=s.base*(0.5+0.5*Math.sin(t*s.spd+s.phase));
+      s.z-=dt*this.camera.speed*160;
+      if(s.z<=8){ s.z=350+Math.random()*80; s.x=Math.random()*this.cv.clientWidth; s.y=Math.random()*this.cv.clientHeight; }
+      const sc=camDist/(camDist+s.z);
+      const px=cx+(s.x-cx)*sc, py=cy+(s.y-cy)*sc;
+      const a=s.base*clamp(1.4-s.z/300,0.15,1.4);
       ctx.fillStyle=`rgba(255,255,255,${a.toFixed(3)})`;
-      ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px,py,s.r*sc*1.8,0,Math.PI*2); ctx.fill();
     }
   },
   draw(t){
@@ -1459,7 +1474,7 @@ const vp={
     ctx.globalCompositeOperation="destination-out";
     ctx.fillStyle=`rgba(0,0,0,${fadeOut})`; ctx.fillRect(0,0,w,h);
     ctx.globalCompositeOperation="source-over";
-    this.drawStars(ctx,t);                       // sao lấp lánh (mọi khung)
+    this.drawStars(ctx,t,dt);                     // sao lấp lánh (mọi khung)
     const drift=[...nodes.values()].find(n=>n.type==="drift");
     if(!drift||!drift.state.phases){ this.drawParticles(ctx,dt); this.spawnQ.length=0; return; }
     const phases=drift.state.phases, count=phases.length;
@@ -1505,15 +1520,16 @@ const vp={
       }
     }
 
-    /* ---- giả 3D: nghiêng mặt phẳng + xoay quanh tâm/bay (camera off giữ nguyên 2D như cũ) ---- */
+    /* ---- giả 3D (camera off giữ nguyên 2D như cũ) ---- */
     this._depth=null;
-    if(this.camera.mode!=="off"){
+    if(this.camera.mode==="orbit"){
+      // NOTE: tilt/rotate hiện diễn giải lại x,y phẳng có sẵn của từng mode → xoay bị méo/kỳ (phản hồi thực tế).
+      // Giữ nguyên để không phá lịch sử; root-cause cần thiết kế lại toạ độ 3D riêng cho từng mode (việc khác, để sau).
       this.camAngle+=dt*this.camera.speed;
       const tilt=this.camera.tilt, camDist=maxR*3;
       const proj=(px,py)=>{
         let relX=px-cx, z=(py-cy)*tilt*1.4, relY=(py-cy)*(1-tilt);
-        if(this.camera.mode==="orbit"){ const rr=rotY(relX,z,this.camAngle); relX=rr.x; z=rr.z; }
-        else if(this.camera.mode==="fly"){ z+=this.camZ; }
+        const rr=rotY(relX,z,this.camAngle); relX=rr.x; z=rr.z;
         const pr=persp(relX,relY,z,camDist);
         return {x:cx+pr.x, y:cy+pr.y, fog:clamp(pr.scale,.35,1.15)};
       };
@@ -1527,6 +1543,16 @@ const vp={
         depth.push(r.fog);
       }
       this._depth=depth;
+    }else if(this.camera.mode==="fly"){
+      // fly: KHÔNG tái dùng tilt/rotate của orbit (đang lỗi) — chỉ phóng to/nhỏ nhẹ toàn cảnh quanh tâm,
+      // trọng tâm hiệu ứng bay nằm ở nền sao (drawStars). _depth giữ null → vẽ balls y hệt camera off.
+      this.camZ+=dt*this.camera.speed*140;
+      const pulse=1+Math.sin(this.camZ*0.15)*0.05;
+      for(const p of pos){
+        p.x=cx+(p.x-cx)*pulse; p.y=cy+(p.y-cy)*pulse;
+        if(p.pivotX!==undefined){ p.pivotX=cx+(p.pivotX-cx)*pulse; p.pivotY=cy+(p.pivotY-cy)*pulse; }
+        if(p.y2!==undefined) p.y2=cy+(p.y2-cy)*pulse;
+      }
     }
 
     /* ---- ring outlines ---- */
