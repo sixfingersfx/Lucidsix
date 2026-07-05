@@ -143,6 +143,7 @@
 <header>
   <h1><b>ELEVEN</b> SOUND</h1>
   <button id="playBtn">▶ Sound</button>
+  <button id="muteBtn" title="Tắt tiếng loa (ghi âm vẫn đủ khi record)">🔊</button>
   <span style="position:relative">
     <button id="recLockBtn">Rec</button>
     <div id="recPassPop" hidden>
@@ -259,8 +260,11 @@ const bus={
     this.tone2=ctx.createBiquadFilter();
     this.tone2.type='lowpass'; this.tone2.frequency.value=9500; this.tone2.Q.value=.5;
     this.master.connect(this.tone); this.tone.connect(this.tone2);
-    this.tone2.connect(this.comp); this.comp.connect(ctx.destination);
-    // tap audio ra MediaStream để record (song song với loa)
+    this.tone2.connect(this.comp);
+    // monitorGain chỉ nằm trên đường ra loa — mute không đụng tới recDest
+    this.monitorGain=ctx.createGain(); this.monitorGain.gain.value=1;
+    this.comp.connect(this.monitorGain); this.monitorGain.connect(ctx.destination);
+    // tap audio ra MediaStream để record (song song với loa, trước monitorGain nên mute loa không ảnh hưởng)
     this.recDest=ctx.createMediaStreamDestination(); this.comp.connect(this.recDest);
     // reverb send: Gain -> pre-delay -> Convolver(procedural IR) -> reverbGain -> master
     this.reverbSend=ctx.createGain(); this.reverbSend.gain.value=1;
@@ -1427,7 +1431,7 @@ const vp={
   drawSpaceBg(){
     const cv=this.bg; if(!cv) return;
     const w=cv.clientWidth, h=cv.clientHeight; if(!w||!h) return;
-    cv.width=w*devicePixelRatio; cv.height=h*devicePixelRatio;
+    cv.width=Math.round(w*devicePixelRatio); cv.height=Math.round(h*devicePixelRatio);
     const g=cv.getContext("2d"); g.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
     g.fillStyle="#04060d"; g.fillRect(0,0,w,h);
     // nebula: vài quầng màu tím/xanh mờ
@@ -1478,7 +1482,8 @@ const vp={
       }
     const cv=this.cv, ctx=cv.getContext("2d");
     const w=cv.clientWidth, h=cv.clientHeight;
-    if(cv.width!==w*devicePixelRatio){ cv.width=w*devicePixelRatio; cv.height=h*devicePixelRatio; this.drawSpaceBg(); }
+    const bw=Math.round(w*devicePixelRatio), bh=Math.round(h*devicePixelRatio);
+    if(cv.width!==bw){ cv.width=bw; cv.height=bh; this.drawSpaceBg(); }
     ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
     // xoá dần khung (trong suốt) để lộ nền vũ trụ phía sau
     const fadeOut=(0.10+(1-this.trail)*0.30).toFixed(3);
@@ -2227,6 +2232,13 @@ function fitRect(sw,sh,dw,dh,mode){
   const w=sw*s, h=sh*s;
   return {x:(dw-w)/2, y:(dh-h)/2, w, h};
 }
+const muteBtn=document.getElementById("muteBtn");
+muteBtn.addEventListener("click",()=>{
+  if(!bus.ready) return;
+  const muted=bus.monitorGain.gain.value===0;
+  bus.monitorGain.gain.value=muted?1:0;
+  muteBtn.textContent=muted?"🔊":"🔇";
+});
 const recBtn=document.getElementById("recBtn");
 const recSize=document.getElementById("recSize");
 const recDuration=document.getElementById("recDuration");
