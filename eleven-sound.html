@@ -32,6 +32,17 @@
   .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .grp .lbl{color:var(--dim);font-size:10px;letter-spacing:.1em}
 
+  /* rotary knob (pitch) */
+  .knobGrp{display:flex;align-items:center;gap:6px}
+  .knob{position:relative;width:30px;height:30px;cursor:ns-resize;touch-action:none;user-select:none}
+  .knob svg{width:100%;height:100%;transform:rotate(-90deg)}
+  .knob .track{fill:none;stroke:var(--line);stroke-width:3}
+  .knob .arc{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round}
+  .knob .val{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+             font-size:9px;color:var(--ink);pointer-events:none}
+  .knob-lbl{color:var(--dim);font-size:10px;letter-spacing:.1em}
+  #timeLbl{color:var(--dim);font-size:11px;letter-spacing:.05em;min-width:38px;text-align:center}
+
   #main{flex:1;display:flex;min-height:0}
   #viewport{width:50%;min-width:300px;flex:none;position:relative;
             border-right:1px solid var(--line);background:#05070d}
@@ -139,8 +150,21 @@
   </select>
   <button id="recBtn">● Rec</button>
   <button id="modeBtn" title="Switch Simple / Pro">🎛 Pro</button>
+  <span id="timeLbl">0:00</span>
+  <div class="knobGrp">
+    <div class="knob" id="pitchKnob" title="Global pitch (drag, double-click to reset)">
+      <svg viewBox="0 0 30 30">
+        <circle class="track" cx="15" cy="15" r="12"></circle>
+        <circle class="arc" id="pitchArc" cx="15" cy="15" r="12"
+                stroke-dasharray="75.4" stroke-dashoffset="37.7"></circle>
+      </svg>
+      <span class="val" id="pitchVal">0</span>
+    </div>
+    <span class="knob-lbl">PITCH</span>
+  </div>
   <div class="grp">
     <span class="lbl">PRESET</span>
+    <button id="prevBtn" title="Previous preset">◀</button>
     <select id="presetSel">
       <option value="lucid">Lucid (ref)</option>
       <option value="cosmos" selected>Cosmos (space)</option>
@@ -152,6 +176,7 @@
       <option value="default">Dreamscape</option>
       <option value="rain">Rain</option>
     </select>
+    <button id="nextBtn" title="Next preset">▶</button>
     <button id="saveBtn">Save JSON</button>
     <button id="loadBtn">Load JSON</button>
     <input type="file" id="loadFile" accept=".json" style="display:none">
@@ -204,6 +229,8 @@ const hashInt=i=>{ let x=(i+1)*2654435761 % 4294967296; x^=x>>>13; x=(x*22468225
 const bus={
   ready:false, ctx:null,
   recent:[],                               // note timestamps for Activity
+  pitch:0,                                 // global transpose (semitone, -12..12)
+  pf(){ return Math.pow(2,this.pitch/12); },
 
   async init(){
     const ctx=this.ctx=new (window.AudioContext||window.webkitAudioContext)();
@@ -261,7 +288,7 @@ const bus={
   /* ---- Layer 1: FM marimba (softened + stereo) ---- */
   playMarimba(freq,vel,time,depth=200,pan=0){
     if(!this.ready) return;
-    freq=foldFreq(freq);
+    freq=foldFreq(freq*this.pf());
     const c=this.ctx, car=c.createOscillator(), mod=c.createOscillator();
     const mg=c.createGain(), ng=c.createGain(), lp=c.createBiquadFilter(), pn=c.createStereoPanner();
     mod.frequency.value=freq;                       // 1:1
@@ -283,7 +310,7 @@ const bus={
   /* ---- Lucid soft mallet pluck: pure sine + gentle FM bloom, stereo, lush ---- */
   playPluck(freq,vel,time,pan=0,bright=.5){
     if(!this.ready) return;
-    freq=foldFreq(freq);
+    freq=foldFreq(freq*this.pf());
     const c=this.ctx, car=c.createOscillator(), mod=c.createOscillator();
     const mg=c.createGain(), ng=c.createGain(), lp=c.createBiquadFilter(), pn=c.createStereoPanner();
     mod.frequency.value=freq*2;                       // 2:1 → soft bell-ish overtone
@@ -323,7 +350,7 @@ const bus={
   /* ---- Layer 2: FM bell (inharmonic 1:7, softened + stereo) ---- */
   playBell(freq,vel,time,pan=0){
     if(!this.ready) return;
-    freq=foldFreq(freq);
+    freq=foldFreq(freq*this.pf());
     const c=this.ctx, car=c.createOscillator(), mod=c.createOscillator();
     const mg=c.createGain(), ng=c.createGain(), lp=c.createBiquadFilter(), pn=c.createStereoPanner();
     mod.frequency.value=freq*7;
@@ -345,6 +372,7 @@ const bus={
   /* ---- Layer 3: warm sine bass ---- */
   playBass(freq,vel,time){
     if(!this.ready) return;
+    freq*=this.pf();
     const c=this.ctx, osc=c.createOscillator(), ng=c.createGain(), sh=c.createWaveShaper();
     osc.type='sine'; osc.frequency.value=freq;
     const curve=new Float32Array(256);
@@ -362,6 +390,7 @@ const bus={
   pad:null,
   startPad(rootFreq){
     if(!this.ready||this.pad) return;
+    rootFreq*=this.pf();
     const c=this.ctx, list=[];
     const g=c.createGain(), f=c.createBiquadFilter();
     f.type='lowpass'; f.frequency.value=700; f.Q.value=1.2;
@@ -401,6 +430,7 @@ const bus={
   sub:null,
   startSub(rootFreq){
     if(!this.ready||this.sub) return;
+    rootFreq*=this.pf();
     const c=this.ctx, list=[];
     let base=rootFreq/4; while(base>60) base/=2; while(base<40) base*=2;   // kẹp 40–60Hz
     const g=c.createGain(), f=c.createBiquadFilter();
@@ -784,9 +814,13 @@ const DEFS={
     },
     dispose(){ vp.hueShift=0; } },
   style:{ title:"STYLE", color:"#b48cff", ins:{}, outs:{out:"viz"},
-    params:[{k:"mode",label:"mode",type:"select",opts:["rings","pendulum","dna"],v:"rings"}],
-    eval(n){ vp.mode=n.p.mode; return {out:1}; },
-    dispose(){ vp.mode="rings"; } },
+    params:[
+      {k:"mode",label:"mode",type:"select",opts:["rings","pendulum","dna","lattice","cone"],v:"rings"},
+      {k:"spokes",label:"spokes",type:"range",min:0,max:1,step:.05,v:.5},
+      {k:"wm",label:"watermark",type:"select",opts:["on","off"],v:"off"},
+    ],
+    eval(n){ vp.mode=n.p.mode; vp.spokes=n.p.spokes; vp.wm=n.p.wm==="on"; return {out:1}; },
+    dispose(){ vp.mode="rings"; vp.spokes=.5; vp.wm=false; } },
   shape:{ title:"SHAPE", color:"#b48cff", ins:{}, outs:{out:"viz"},
     params:[{k:"shape",label:"shape",type:"select",opts:["circle","triangle","square"],v:"circle"}],
     eval(n){ vp.shape=n.p.shape; return {out:1}; },
@@ -856,8 +890,8 @@ const DOCS={
     params:"(giá trị vào 0..1)"},
   hue:{desc:"Sink hình ảnh: dịch <b>tông màu</b> tổng thể của viewport.",
     params:"(giá trị vào 0..1)"},
-  style:{desc:"Chọn <b>kiểu bố cục</b> viewport: rings (vòng tròn), pendulum (con lắc), dna (chuỗi xoắn).",
-    params:"<b>mode</b>: rings / pendulum / dna."},
+  style:{desc:"Chọn <b>kiểu bố cục</b> viewport: rings (vòng tròn), pendulum (con lắc), dna (chuỗi xoắn), lattice (lưới dây dọc, bóng dao động theo phase), cone (chùm con lắc treo từ 1 đỉnh).",
+    params:"<b>mode</b>: rings / pendulum / dna / lattice / cone.<br><b>spokes</b>: độ đậm của các nan quạt nối tâm ra từng bóng (chỉ áp cho mode rings).<br><b>watermark</b>: bật/tắt chữ mờ 'ELEVEN SOUND' giữa khung (hiện cả trong bản ghi hình)."},
   shape:{desc:"Chọn <b>hình</b> của điểm phát: tròn, tam giác, vuông.",
     params:"<b>shape</b>: circle / triangle / square."},
   links:{desc:"Sink hình ảnh: vẽ <b>đường nối</b> giữa các quả bóng liên tiếp — làm rõ cấu trúc polyrhythm.",
@@ -1262,10 +1296,10 @@ function randomVisual(){
   // nguồn value: dùng lfo/activity sẵn có, thiếu lfo thì tạo
   let lfo=[...nodes.values()].find(n=>n.type==="lfo");
   const act=[...nodes.values()].find(n=>n.type==="activity");
-  if(!lfo) lfo=addNode("lfo",40,760,{rate:R.rnd(.03,.12)});
+  if(!lfo) lfo=addNode("lfo",40,760,{rate:+R.rnd(.03,.12).toFixed(2)});
   const srcs=act?[lfo,act]:[lfo,lfo];
 
-  addNode("style",300,760,{mode:R.pick(["rings","pendulum","dna"])});
+  addNode("style",300,760,{mode:R.pick(["rings","pendulum","dna","lattice","cone"])});
   addNode("shape",300,880,{shape:R.pick(["circle","triangle","square"])});
 
   const pool=["trail","hue","links","particles"].filter(()=>R.chance(.5));
@@ -1326,7 +1360,7 @@ function buildRandom(){
     C(ac,"value",rn,"value","value"); C(rn,"value",no,"intensity","value");
   }
   if(leadType==="pluck"||leadType==="marimba"){
-    const lf=addNode("lfo",300,700,{rate:R.rnd(.04,.1)});
+    const lf=addNode("lfo",300,700,{rate:+R.rnd(.04,.1).toFixed(2)});
     const rb=addNode("remap",520,780,{min:.3,max:.85});
     C(lf,"value",rb,"value","value"); C(rb,"value",lead,"bright","value");
   }
@@ -1357,7 +1391,7 @@ const vp={
   cv:document.getElementById("vpCanvas"),
   bg:document.getElementById("vpBg"),
   glow:.5, trail:.35, hueShift:0,
-  mode:"rings", shape:"circle", links:0, particlesAmt:0,
+  mode:"rings", shape:"circle", links:0, particlesAmt:0, spokes:.5, wm:false,
   flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
   boomLevel:0, bgW:0, stars:[],
   schedule(ring,time){ if(document.hidden) return; this.pending.push({ring,time}); },
@@ -1434,6 +1468,20 @@ const vp={
         const s=Math.sin(phases[i]*2*Math.PI)*R;
         pos.push({x, y:cy+s, y2:cy-s});
       }
+    }else if(this.mode==="lattice"){
+      const mx=34, span=w-68;
+      for(let i=0;i<count;i++){
+        const x=count===1?cx:mx+span*i/(count-1);
+        pos.push({x, y:cy+Math.sin(phases[i]*2*Math.PI)*h*0.30*FILL});
+      }
+    }else if(this.mode==="cone"){
+      // đỉnh chùm = điểm trên cùng của vòng bao maxR (giống rings/pendulum/dna) → cùng cỡ, canh giữa
+      const pivotX=cx, pivotY=cy-maxR;
+      for(let i=0;i<count;i++){
+        const L=maxR*(count===1?1.3:0.6+1.4*i/(count-1));
+        const th=Math.sin(phases[i]*2*Math.PI)*0.35;
+        pos.push({x:pivotX+Math.sin(th)*L, y:pivotY+Math.cos(th)*L, pivotX, pivotY});
+      }
     }else{
       for(let i=0;i<count;i++){
         const r=maxR*(0.22+0.78*(count===1?1:i/(count-1)));
@@ -1479,6 +1527,29 @@ const vp={
       }
     }
 
+    /* ---- lattice: dây dọc mảnh xuyên suốt ---- */
+    if(this.mode==="lattice"){
+      ctx.strokeStyle="rgba(150,170,220,0.12)"; ctx.lineWidth=1;
+      for(let i=0;i<count;i++){
+        ctx.beginPath(); ctx.moveTo(pos[i].x,18); ctx.lineTo(pos[i].x,h-18); ctx.stroke();
+      }
+    }
+    /* ---- cone: dây treo con lắc từ đỉnh ---- */
+    if(this.mode==="cone"){
+      ctx.strokeStyle="rgba(200,210,240,0.2)"; ctx.lineWidth=1;
+      for(let i=0;i<count;i++){
+        const p=pos[i];
+        ctx.beginPath(); ctx.moveTo(p.pivotX,p.pivotY); ctx.lineTo(p.x,p.y); ctx.stroke();
+      }
+    }
+    /* ---- spokes: nan quạt từ tâm ra mỗi bóng (mode rings) ---- */
+    if(this.mode==="rings"&&this.spokes>0.02){
+      ctx.strokeStyle=`hsla(${hueBase} 60% 70% / ${(this.spokes*0.25).toFixed(3)})`; ctx.lineWidth=.8;
+      for(let i=0;i<count;i++){
+        ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(pos[i].x,pos[i].y); ctx.stroke();
+      }
+    }
+
     /* ---- balls (bloom cộng sáng) ---- */
     ctx.globalCompositeOperation="lighter";
     for(let i=0;i<count;i++){
@@ -1490,8 +1561,14 @@ const vp={
       grad.addColorStop(1,`hsla(${hue} 90% 70% / 0)`);
       ctx.fillStyle=grad;
       ctx.beginPath(); ctx.arc(p.x,p.y,haloR,0,Math.PI*2); ctx.fill();
-      ctx.fillStyle=`hsl(${hue} 90% ${68+fl*25}%)`;
-      drawShape(ctx,p.x,p.y,2.5+this.glow*1.5+fl*3,this.shape);
+      const bs=2.5+this.glow*1.5+fl*3;
+      if(this.shape==="circle"){                    // vòng rỗng phát sáng (thay chấm đặc)
+        ctx.strokeStyle=`hsl(${hue} 90% ${68+fl*25}%)`; ctx.lineWidth=1.5;
+        ctx.beginPath(); ctx.arc(p.x,p.y,bs,0,Math.PI*2); ctx.stroke();
+      }else{
+        ctx.fillStyle=`hsl(${hue} 90% ${68+fl*25}%)`;
+        drawShape(ctx,p.x,p.y,bs,this.shape);
+      }
       if(fl>0) this.flashes[i]=Math.max(0,fl-0.06);
       if(this.spawnQ.includes(i)){                 // vừa va chạm → burst + ripple
         if(this.particlesAmt>0.02) this.spawn(p.x,p.y,hue);
@@ -1528,6 +1605,17 @@ const vp={
       }
     }else if(this.mode==="pendulum"){
       ctx.beginPath(); ctx.moveTo(cx,14); ctx.lineTo(cx,h-10); ctx.stroke();
+    }
+
+    /* ---- watermark: chữ mờ giữa khung (hiện cả trong bản record) ---- */
+    if(this.wm){
+      ctx.textAlign="center"; ctx.textBaseline="middle";
+      ctx.fillStyle="rgba(255,255,255,0.05)";
+      ctx.font="600 "+Math.round(Math.min(w,h)*.09)+"px "+getComputedStyle(document.body).fontFamily;
+      ctx.fillText("ELEVEN SOUND",cx,cy);
+      ctx.fillStyle="rgba(255,255,255,0.04)";
+      ctx.font="400 "+Math.round(Math.min(w,h)*.022)+"px "+getComputedStyle(document.body).fontFamily;
+      ctx.fillText("GENERATIVE MUSIC + VISUAL",cx,cy+Math.min(w,h)*.065);
     }
   },
   spawn(x,y,hue){                                  // burst khi va chạm
@@ -1656,8 +1744,11 @@ function buildNodeEl(n){
     }else{
       const inp=document.createElement("input"); inp.type="range";
       inp.min=pr.min; inp.max=pr.max; inp.step=pr.step; inp.value=n.p[pr.k];
-      const val=document.createElement("span"); val.className="val"; val.textContent=n.p[pr.k];
-      inp.addEventListener("input",()=>{n.p[pr.k]=parseFloat(inp.value); val.textContent=inp.value;});
+      // số chữ số thập phân hiển thị = độ chính xác của step (vd step .01 -> 2 số), tránh số dài (đặc biệt LFO rate sinh random)
+      const dec=pr.step&&pr.step<1?Math.max(0,-Math.floor(Math.log10(pr.step))):0;
+      const fmt=v=>(+parseFloat(v).toFixed(dec)).toString();
+      const val=document.createElement("span"); val.className="val"; val.textContent=fmt(n.p[pr.k]);
+      inp.addEventListener("input",()=>{n.p[pr.k]=parseFloat(inp.value); val.textContent=fmt(inp.value);});
       inp.addEventListener("change",()=>history.push());
       inp.addEventListener("pointerdown",e=>e.stopPropagation());
       row.appendChild(inp); row.appendChild(val);
@@ -1923,12 +2014,21 @@ document.getElementById("randBtn").addEventListener("click",buildRandom);
 document.getElementById("randVizBtn").addEventListener("click",()=>{
   randomVisual(); autoArrange(); clockId++; history.push();
 });
-document.getElementById("presetSel").addEventListener("change",e=>{
+const presetSel=document.getElementById("presetSel");
+presetSel.addEventListener("change",e=>{
   bus.stopPad(); bus.stopNoise();
   PRESETS[e.target.value]?.();
   autoArrange();                  // xếp gọn như mode random (autoArrange đã drawWires + history.push)
   clockId++;                      // reset drift scan cleanly
 });
+function stepPreset(dir){
+  const opts=[...presetSel.options], n=opts.length;
+  const idx=(opts.findIndex(o=>o.value===presetSel.value)+dir+n)%n;
+  presetSel.value=opts[idx].value;
+  presetSel.dispatchEvent(new Event("change"));
+}
+document.getElementById("prevBtn").addEventListener("click",()=>stepPreset(-1));
+document.getElementById("nextBtn").addEventListener("click",()=>stepPreset(1));
 document.getElementById("saveBtn").addEventListener("click",()=>{
   const blob=new Blob([serialize()],{type:"application/json"});
   const a=document.createElement("a");
@@ -2095,6 +2195,30 @@ function setMode(simple){
 }
 modeBtn.addEventListener("click",()=>setMode(!document.body.classList.contains("simple")));
 
+// ── PITCH KNOB (global transpose, -12..12 semitone) ─────────────
+const pitchArc=document.getElementById("pitchArc"), pitchVal=document.getElementById("pitchVal");
+const KNOB_C=2*Math.PI*12;
+function setPitch(v){
+  bus.pitch=clamp(Math.round(v),-12,12);
+  const frac=(bus.pitch+12)/24;
+  pitchArc.setAttribute("stroke-dasharray",`${frac*KNOB_C} ${KNOB_C}`);
+  pitchVal.textContent=bus.pitch>0?"+"+bus.pitch:""+bus.pitch;
+  if(bus.pad) bus.stopPad();     // node pad/sub eval sẽ tự khởi động lại với pitch mới
+  if(bus.sub) bus.stopSub();
+}
+setPitch(0);
+const pitchKnob=document.getElementById("pitchKnob");
+pitchKnob.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  const startY=e.clientY, startPitch=bus.pitch;
+  pitchKnob.setPointerCapture(e.pointerId);
+  const move=ev=>setPitch(startPitch+(startY-ev.clientY)/4);   // 4px = 1 semitone
+  const up=ev=>{ document.removeEventListener("pointermove",move); document.removeEventListener("pointerup",up); };
+  document.addEventListener("pointermove",move);
+  document.addEventListener("pointerup",up);
+});
+pitchKnob.addEventListener("dblclick",()=>setPitch(0));
+
 // ── SPLITTER: kéo đổi kích thước viewport / node graph ──────────
 (()=>{
   const split=document.getElementById("split");
@@ -2137,8 +2261,15 @@ function scheduler(){
 }
 setInterval(scheduler,40);
 // vòng hình — rAF (dừng khi tab ẩn cũng không sao)
+let elapsed=0, lastLoopT=now(), timeLbl=document.getElementById("timeLbl");
 function loop(){
   const t=now();
+  const dt=clamp(t-lastLoopT,0,.25); lastLoopT=t;
+  if(bus.ready&&bus.ctx.state==="running"){
+    elapsed+=dt;
+    const s=Math.floor(elapsed);
+    timeLbl.textContent=Math.floor(s/60)+":"+(s%60).toString().padStart(2,"0");
+  }
   for(const n of nodes.values())
     if(n.meterEl&&n.state.meter!==undefined) n.meterEl.textContent=n.state.meter.toFixed(2);
   vp.draw(t);
