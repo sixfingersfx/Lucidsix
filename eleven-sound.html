@@ -155,6 +155,13 @@
     <option value="1:1">1:1 · 1080</option>
     <option value="9:16">9:16 · 1080</option>
   </select>
+  <select id="recDuration" title="Giới hạn thời lượng record" style="display:none">
+    <option value="0" selected>No limit</option>
+    <option value="5">5 min</option>
+    <option value="15">15 min</option>
+    <option value="30">30 min</option>
+    <option value="60">60 min</option>
+  </select>
   <button id="recBtn" style="display:none">● Rec</button>
   <button id="modeBtn" title="Switch Simple / Pro">🎛 Pro</button>
   <span id="timeLbl">0:00</span>
@@ -2147,11 +2154,13 @@ const recorder={
     this.stream=new MediaStream([...videoStream.getVideoTracks(), audioTrack]);
     const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
       .find(m=>MediaRecorder.isTypeSupported(m))||"video/webm";
-    this.mr=new MediaRecorder(this.stream,{mimeType:mime,videoBitsPerSecond:16e6,audioBitsPerSecond:192000});
+    this.mr=new MediaRecorder(this.stream,{mimeType:mime,videoBitsPerSecond:24e6,audioBitsPerSecond:192000});
     this.mr.ondataavailable=e=>{ if(e.data&&e.data.size) this.chunks.push(e.data); };
     this.mr.onstop=()=>this._save();
     this.mr.start();
     this.active=true;
+    const durMin=+recDuration.value;
+    if(durMin>0) this._durTimer=setTimeout(()=>this.stop(),durMin*60000);
     recBtn.textContent="■ Stop"; recBtn.classList.add("rec");
   },
   frame(){                       // gọi trong loop() — composite từng khung
@@ -2196,6 +2205,7 @@ const recorder={
     }
   },
   stop(){
+    clearTimeout(this._durTimer);
     if(this.mr&&this.mr.state!=="inactive") this.mr.stop();
     this.active=false;
     if(this.uiTimer){ clearInterval(this.uiTimer); this.uiTimer=0; }
@@ -2219,6 +2229,7 @@ function fitRect(sw,sh,dw,dh,mode){
 }
 const recBtn=document.getElementById("recBtn");
 const recSize=document.getElementById("recSize");
+const recDuration=document.getElementById("recDuration");
 recBtn.addEventListener("click",async()=>{
   if(!recorder.active){
     try{ await recorder.start(document.body.classList.contains("simple")?"viewport":"app"); }
@@ -2237,7 +2248,7 @@ const recPassPop=document.getElementById("recPassPop");
 const recPassInput=document.getElementById("recPassInput");
 function unlockRecordUI(){
   recLockBtn.parentElement.style.display="none";
-  recBtn.style.display=""; recSize.style.display="";
+  recBtn.style.display=""; recSize.style.display=""; recDuration.style.display="";
 }
 recLockBtn.addEventListener("click",()=>{
   recPassPop.hidden=!recPassPop.hidden;
