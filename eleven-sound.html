@@ -1957,6 +1957,7 @@ function buildPalette(filter=""){
     for(const ty of vis){
       const it=document.createElement("div");
       it.className="pal-item"+(first?" first":""); first=false;
+      it.dataset.ty=ty;
       it.innerHTML=`<span class="dot" style="background:${DEFS[ty].color}"></span>${DEFS[ty].title}`;
       it.addEventListener("click",()=>{ addNode(ty,palSpawn.x,palSpawn.y); closePalette(); history.push(); });
       palList.appendChild(it);
@@ -1973,7 +1974,14 @@ function openPalette(cx,cy){
 }
 function closePalette(){ pal.hidden=true; palOpen=false; }
 palSearch.addEventListener("input",()=>buildPalette(palSearch.value));
-palSearch.addEventListener("keydown",e=>{ if(e.key==="Tab"){ e.preventDefault(); closePalette(); } });
+palSearch.addEventListener("keydown",e=>{
+  if(e.key==="Tab"){ e.preventDefault(); e.stopPropagation(); closePalette(); }
+  else if(e.key==="Enter"){
+    e.preventDefault(); e.stopPropagation();
+    const first=palList.querySelector(".pal-item");
+    if(first){ addNode(first.dataset.ty,palSpawn.x,palSpawn.y); closePalette(); history.push(); }
+  }
+});
 document.addEventListener("keydown",e=>{
   if(e.code==="Space"){                    // Space: play/pause (bỏ qua khi đang gõ)
     const ae=document.activeElement, tag=ae&&ae.tagName;
