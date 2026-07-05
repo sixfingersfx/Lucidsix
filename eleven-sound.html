@@ -138,10 +138,6 @@
 <header>
   <h1><b>ELEVEN</b> SOUND</h1>
   <button id="playBtn">▶ Sound</button>
-  <select id="recMode" title="Capture mode">
-    <option value="viewport" selected>🎬 Viewport</option>
-    <option value="app">🎬 Full app</option>
-  </select>
   <select id="recSize" title="Record size (viewport)">
     <option value="panel" selected>Panel</option>
     <option value="16:9">16:9 · 1080p</option>
@@ -2211,11 +2207,10 @@ function fitRect(sw,sh,dw,dh,mode){
   return {x:(dw-w)/2, y:(dh-h)/2, w, h};
 }
 const recBtn=document.getElementById("recBtn");
-const recMode=document.getElementById("recMode");
 const recSize=document.getElementById("recSize");
 recBtn.addEventListener("click",async()=>{
   if(!recorder.active){
-    try{ await recorder.start(recMode.value); }
+    try{ await recorder.start(document.body.classList.contains("simple")?"viewport":"app"); }
     catch(err){ console.warn("record start failed:",err); recorder.stop(); }
   } else recorder.stop();
 });
