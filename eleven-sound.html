@@ -1405,7 +1405,7 @@ const vp={
   bg:document.getElementById("vpBg"),
   glow:.5, trail:.35, hueShift:0,
   mode:"rings", shape:"circle", links:0, particlesAmt:0, spokes:.5, wm:false,
-  camera:{mode:"off",speed:.2}, camZ:0,
+  camera:{mode:"off",speed:.2},
   flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
   boomLevel:0, bgW:0, stars:[],
   schedule(ring,time){ if(document.hidden) return; this.pending.push({ring,time}); },
@@ -1514,17 +1514,6 @@ const vp={
         const r=maxR*(0.22+0.78*(count===1?1:i/(count-1)));
         const a=-Math.PI/2+phases[i]*2*Math.PI;
         pos.push({x:cx+Math.cos(a)*r, y:cy+Math.sin(a)*r, r});
-      }
-    }
-
-    if(this.camera.mode==="fly"){
-      this.camZ+=dt*this.camera.speed*140;
-      const pulse=1+Math.sin(this.camZ*0.15)*0.05;
-      for(const p of pos){
-        p.x=cx+(p.x-cx)*pulse; p.y=cy+(p.y-cy)*pulse;
-        if(p.r!==undefined) p.r*=pulse;
-        if(p.pivotX!==undefined){ p.pivotX=cx+(p.pivotX-cx)*pulse; p.pivotY=cy+(p.pivotY-cy)*pulse; }
-        if(p.y2!==undefined) p.y2=cy+(p.y2-cy)*pulse;
       }
     }
 
