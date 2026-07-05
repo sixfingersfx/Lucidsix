@@ -138,13 +138,14 @@
 <header>
   <h1><b>ELEVEN</b> SOUND</h1>
   <button id="playBtn">▶ Sound</button>
-  <select id="recSize" title="Record size (viewport)">
+  <button id="recLockBtn" title="Nhập mật khẩu để bật Record">🔒 Rec</button>
+  <select id="recSize" title="Record size (viewport)" style="display:none">
     <option value="panel" selected>Panel</option>
     <option value="16:9">16:9 · 1080p</option>
     <option value="1:1">1:1 · 1080</option>
     <option value="9:16">9:16 · 1080</option>
   </select>
-  <button id="recBtn">● Rec</button>
+  <button id="recBtn" style="display:none">● Rec</button>
   <button id="modeBtn" title="Switch Simple / Pro">🎛 Pro</button>
   <span id="timeLbl">0:00</span>
   <div class="knobGrp">
@@ -2214,6 +2215,25 @@ recBtn.addEventListener("click",async()=>{
     catch(err){ console.warn("record start failed:",err); recorder.stop(); }
   } else recorder.stop();
 });
+
+// ── khoá Record bằng mật khẩu (chỉ rào chắn, hash SHA-256 — không lưu chữ thô) ──
+const RECORD_PASS_HASH="fe91a760983d401d9b679fb092b689488d1f46d92f3af5e9e93363326f3e8aa4";
+async function sha256Hex(str){
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+const recLockBtn=document.getElementById("recLockBtn");
+function unlockRecordUI(){
+  recLockBtn.style.display="none";
+  recBtn.style.display=""; recSize.style.display="";
+}
+recLockBtn.addEventListener("click",async()=>{
+  const pass=prompt("Nhập mật khẩu để bật Record:");
+  if(pass===null) return;
+  if(await sha256Hex(pass)===RECORD_PASS_HASH){ sessionStorage.elevenRecUnlocked="1"; unlockRecordUI(); }
+  else alert("Sai mật khẩu.");
+});
+if(sessionStorage.elevenRecUnlocked==="1") unlockRecordUI();
 
 // ── SIMPLE / PRO mode ──────────────────────────────────────────
 const modeBtn=document.getElementById("modeBtn");
