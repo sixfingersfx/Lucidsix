@@ -28,6 +28,11 @@
   #recBtn{border-color:#e0464b;color:#e0464b}
   #recBtn.rec{background:#e0464b;color:#fff;animation:recPulse 1s infinite}
   @keyframes recPulse{50%{opacity:.5}}
+  #recPassPop{position:absolute;top:100%;left:0;margin-top:4px;z-index:20;
+    background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:4px}
+  #recPassPop input{width:70px;background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+    font-family:var(--mono);font-size:11px;padding:3px 6px;border-radius:3px}
+  #recPassPop input.err{border-color:#e0464b}
   .spacer{flex:1}
   .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .grp .lbl{color:var(--dim);font-size:10px;letter-spacing:.1em}
@@ -138,17 +143,19 @@
 <header>
   <h1><b>ELEVEN</b> SOUND</h1>
   <button id="playBtn">▶ Sound</button>
-  <select id="recMode" title="Capture mode">
-    <option value="viewport" selected>🎬 Viewport</option>
-    <option value="app">🎬 Full app</option>
-  </select>
-  <select id="recSize" title="Record size (viewport)">
+  <span style="position:relative">
+    <button id="recLockBtn">Rec</button>
+    <div id="recPassPop" hidden>
+      <input type="password" id="recPassInput" placeholder="pass" autocomplete="off">
+    </div>
+  </span>
+  <select id="recSize" title="Record size (viewport)" style="display:none">
     <option value="panel" selected>Panel</option>
     <option value="16:9">16:9 · 1080p</option>
     <option value="1:1">1:1 · 1080</option>
     <option value="9:16">9:16 · 1080</option>
   </select>
-  <button id="recBtn">● Rec</button>
+  <button id="recBtn" style="display:none">● Rec</button>
   <button id="modeBtn" title="Switch Simple / Pro">🎛 Pro</button>
   <span id="timeLbl">0:00</span>
   <div class="knobGrp">
@@ -166,10 +173,10 @@
     <span class="lbl">PRESET</span>
     <button id="prevBtn" title="Previous preset">◀</button>
     <select id="presetSel">
-      <option value="lucid">Lucid (ref)</option>
-      <option value="cosmos" selected>Cosmos (space)</option>
-      <option value="calm">Calm (v1)</option>
-      <option value="hoatau">Ensemble (5 layers)</option>
+      <option value="lucid">Lucid</option>
+      <option value="cosmos" selected>Cosmos</option>
+      <option value="calm">Calm</option>
+      <option value="hoatau">Ensemble</option>
       <option value="deep">Deep Night</option>
       <option value="musicbox">Music Box</option>
       <option value="thien">Zen</option>
@@ -825,6 +832,13 @@ const DEFS={
     params:[{k:"shape",label:"shape",type:"select",opts:["circle","triangle","square"],v:"circle"}],
     eval(n){ vp.shape=n.p.shape; return {out:1}; },
     dispose(){ vp.shape="circle"; } },
+  camera:{ title:"CAMERA", color:"#b48cff", ins:{}, outs:{out:"viz"},
+    params:[
+      {k:"mode",label:"mode",type:"select",opts:["off","fly"],v:"fly"},
+      {k:"speed",label:"speed",type:"range",min:.05,max:1,step:.05,v:.2},
+    ],
+    eval(n){ vp.camera={mode:n.p.mode,speed:n.p.speed}; return {out:1}; },
+    dispose(){ vp.camera={mode:"off",speed:.2}; } },
   links:{ title:"LINKS", color:"#b48cff", ins:{value:"value"}, outs:{out:"viz"}, meter:true,
     params:[{k:"amt",label:"amount",type:"range",min:0,max:1,step:.05,v:.5}],
     eval(n,t,inp){ const v=clamp(inp.value??n.p.amt,0,1); vp.links=v; n.state.meter=v; return {out:v}; },
@@ -894,6 +908,8 @@ const DOCS={
     params:"<b>mode</b>: rings / pendulum / dna / lattice / cone.<br><b>spokes</b>: độ đậm của các nan quạt nối tâm ra từng bóng (chỉ áp cho mode rings).<br><b>watermark</b>: bật/tắt chữ mờ 'ELEVEN SOUND' giữa khung (hiện cả trong bản ghi hình)."},
   shape:{desc:"Chọn <b>hình</b> của điểm phát: tròn, tam giác, vuông.",
     params:"<b>shape</b>: circle / triangle / square."},
+  camera:{desc:"Bật hiệu ứng <b>bay xuyên không gian</b>: nền sao trôi về phía camera như đường hầm tốc độ, kèm phóng to/nhỏ nhẹ toàn cảnh.",
+    params:"<b>mode</b>: off (tắt) / fly (bay).<br><b>speed</b>: tốc độ bay."},
   links:{desc:"Sink hình ảnh: vẽ <b>đường nối</b> giữa các quả bóng liên tiếp — làm rõ cấu trúc polyrhythm.",
     params:"<b>amount</b>: độ đậm đường nối (đè bởi value nếu có nối)."},
   particles:{desc:"Sink hình ảnh: bắn <b>hạt</b> mỗi khi có điểm phát — thêm lấp lánh.",
@@ -1260,6 +1276,7 @@ function buildCosmos(){
   const rg=addNode("remap",260,520,{min:.3,max:.7}), gl=addNode("glow",480,520);
   const rt=addNode("remap",260,640,{min:.4,max:.8}), tr=addNode("trail",480,640);
   const st=addNode("style",480,760,{mode:"rings"});
+  const cm=addNode("camera",480,880,{mode:"fly"});
   const ms=addNode("master",1100,80,{wet:.9,size:8});
   const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
   C(sc,"notes",as,"notes","notes"); C(dr,"trig",as,"trig","trig");
@@ -1277,7 +1294,7 @@ const R={ pick:a=>a[Math.floor(Math.random()*a.length)],
           rint:(a,b)=>a+Math.floor(Math.random()*(b-a+1)),
           rnd:(a,b)=>a+Math.random()*(b-a),
           chance:p=>Math.random()<p };
-const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","visualout"];
+const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","camera","visualout"];
 const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
 
 function randomVisual(){
@@ -1299,8 +1316,10 @@ function randomVisual(){
   if(!lfo) lfo=addNode("lfo",40,760,{rate:+R.rnd(.03,.12).toFixed(2)});
   const srcs=act?[lfo,act]:[lfo,lfo];
 
-  addNode("style",300,760,{mode:R.pick(["rings","pendulum","dna","lattice","cone"])});
+  const styleMode=R.pick(["rings","pendulum","dna","lattice","cone"]);
+  addNode("style",300,760,{mode:styleMode});
   addNode("shape",300,880,{shape:R.pick(["circle","triangle","square"])});
+  if(styleMode==="rings") addNode("camera",300,1000,{mode:"fly",speed:+R.rnd(.15,.35).toFixed(2)});
 
   const pool=["trail","hue","links","particles"].filter(()=>R.chance(.5));
   const chosen=["glow",...pool].slice(0,3);
@@ -1316,6 +1335,7 @@ function randomVisual(){
   });
   const vo=addNode("visualout",1080,760);
   if(gl) C(gl,"out",vo,"in","viz");
+  evalGraph(now());
 }
 
 function buildRandom(){
@@ -1392,6 +1412,7 @@ const vp={
   bg:document.getElementById("vpBg"),
   glow:.5, trail:.35, hueShift:0,
   mode:"rings", shape:"circle", links:0, particlesAmt:0, spokes:.5, wm:false,
+  camera:{mode:"off",speed:.2},
   flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
   boomLevel:0, bgW:0, stars:[],
   schedule(ring,time){ if(document.hidden) return; this.pending.push({ring,time}); },
@@ -1417,9 +1438,22 @@ const vp={
     const N=Math.round(w*h/2600); this.stars=[];
     for(let i=0;i<N;i++) this.stars.push({x:Math.random()*w,y:Math.random()*h,
       r:Math.random()<.12?1.4:0.7, base:0.25+Math.random()*0.55,
-      spd:0.6+Math.random()*1.8, phase:Math.random()*6.28});
+      spd:0.6+Math.random()*1.8, phase:Math.random()*6.28, z:50+Math.random()*350});
   },
-  drawStars(ctx,t){
+  drawStars(ctx,t,dt){
+    if(this.camera.mode==="fly"){
+      const cx=this.cv.clientWidth/2, cy=this.cv.clientHeight/2, camDist=Math.max(cx,cy)*1.2;
+      for(const s of this.stars){
+        s.z-=dt*this.camera.speed*160;
+        if(s.z<=8){ s.z=350+Math.random()*80; s.x=Math.random()*this.cv.clientWidth; s.y=Math.random()*this.cv.clientHeight; }
+        const sc=camDist/(camDist+s.z);
+        const px=cx+(s.x-cx)*sc, py=cy+(s.y-cy)*sc;
+        const a=s.base*clamp(1.4-s.z/300,0.15,1.4);
+        ctx.fillStyle=`rgba(255,255,255,${a.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(px,py,s.r*sc*1.8,0,Math.PI*2); ctx.fill();
+      }
+      return;
+    }
     for(const s of this.stars){
       const a=s.base*(0.5+0.5*Math.sin(t*s.spd+s.phase));
       ctx.fillStyle=`rgba(255,255,255,${a.toFixed(3)})`;
@@ -1444,7 +1478,7 @@ const vp={
     ctx.globalCompositeOperation="destination-out";
     ctx.fillStyle=`rgba(0,0,0,${fadeOut})`; ctx.fillRect(0,0,w,h);
     ctx.globalCompositeOperation="source-over";
-    this.drawStars(ctx,t);                       // sao lấp lánh (mọi khung)
+    this.drawStars(ctx,t,dt);                     // sao lấp lánh (mọi khung)
     const drift=[...nodes.values()].find(n=>n.type==="drift");
     if(!drift||!drift.state.phases){ this.drawParticles(ctx,dt); this.spawnQ.length=0; return; }
     const phases=drift.state.phases, count=phases.length;
@@ -1935,7 +1969,7 @@ const PALETTE_GROUPS=[
   ["SOURCES",["scale","drift","lfo","activity"]],
   ["PROCESSORS",["assign","humanize","prob","echo","ringfilter","transpose","remap"]],
   ["SINK · AUDIO",["pluck","marimba","bell","bass","pad","sub","noise","drop","master"]],
-  ["SINK · VISUAL",["glow","trail","hue","style","shape","links","particles"]],
+  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","particles"]],
   ["OUTPUT",["audioout","visualout"]],
 ];
 const pal=document.getElementById("palette");
@@ -1957,6 +1991,7 @@ function buildPalette(filter=""){
     for(const ty of vis){
       const it=document.createElement("div");
       it.className="pal-item"+(first?" first":""); first=false;
+      it.dataset.ty=ty;
       it.innerHTML=`<span class="dot" style="background:${DEFS[ty].color}"></span>${DEFS[ty].title}`;
       it.addEventListener("click",()=>{ addNode(ty,palSpawn.x,palSpawn.y); closePalette(); history.push(); });
       palList.appendChild(it);
@@ -1973,7 +2008,14 @@ function openPalette(cx,cy){
 }
 function closePalette(){ pal.hidden=true; palOpen=false; }
 palSearch.addEventListener("input",()=>buildPalette(palSearch.value));
-palSearch.addEventListener("keydown",e=>{ if(e.key==="Tab"){ e.preventDefault(); closePalette(); } });
+palSearch.addEventListener("keydown",e=>{
+  if(e.key==="Tab"){ e.preventDefault(); e.stopPropagation(); closePalette(); }
+  else if(e.key==="Enter"){
+    e.preventDefault(); e.stopPropagation();
+    const first=palList.querySelector(".pal-item");
+    if(first){ addNode(first.dataset.ty,palSpawn.x,palSpawn.y); closePalette(); history.push(); }
+  }
+});
 document.addEventListener("keydown",e=>{
   if(e.code==="Space"){                    // Space: play/pause (bỏ qua khi đang gõ)
     const ae=document.activeElement, tag=ae&&ae.tagName;
@@ -2176,14 +2218,43 @@ function fitRect(sw,sh,dw,dh,mode){
   return {x:(dw-w)/2, y:(dh-h)/2, w, h};
 }
 const recBtn=document.getElementById("recBtn");
-const recMode=document.getElementById("recMode");
 const recSize=document.getElementById("recSize");
 recBtn.addEventListener("click",async()=>{
   if(!recorder.active){
-    try{ await recorder.start(recMode.value); }
+    try{ await recorder.start(document.body.classList.contains("simple")?"viewport":"app"); }
     catch(err){ console.warn("record start failed:",err); recorder.stop(); }
   } else recorder.stop();
 });
+
+// ── khoá Record bằng mật khẩu (chỉ rào chắn, hash SHA-256 — không lưu chữ thô) ──
+const RECORD_PASS_HASH="fe91a760983d401d9b679fb092b689488d1f46d92f3af5e9e93363326f3e8aa4";
+async function sha256Hex(str){
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+const recLockBtn=document.getElementById("recLockBtn");
+const recPassPop=document.getElementById("recPassPop");
+const recPassInput=document.getElementById("recPassInput");
+function unlockRecordUI(){
+  recLockBtn.parentElement.style.display="none";
+  recBtn.style.display=""; recSize.style.display="";
+}
+recLockBtn.addEventListener("click",()=>{
+  recPassPop.hidden=!recPassPop.hidden;
+  if(!recPassPop.hidden){ recPassInput.value=""; recPassInput.classList.remove("err"); recPassInput.focus(); }
+});
+recPassInput.addEventListener("keydown",async e=>{
+  if(e.key!=="Enter") return;
+  if(await sha256Hex(recPassInput.value)===RECORD_PASS_HASH){
+    sessionStorage.elevenRecUnlocked="1"; recPassPop.hidden=true; unlockRecordUI();
+  }else{
+    recPassInput.classList.add("err"); recPassInput.value=""; recPassInput.focus();
+  }
+});
+document.addEventListener("click",e=>{
+  if(!recPassPop.hidden && !recPassPop.contains(e.target) && e.target!==recLockBtn) recPassPop.hidden=true;
+});
+if(sessionStorage.elevenRecUnlocked==="1") unlockRecordUI();
 
 // ── SIMPLE / PRO mode ──────────────────────────────────────────
 const modeBtn=document.getElementById("modeBtn");
