@@ -569,7 +569,7 @@ function pickFreq(notes,ringFrac,ring){
 }
 
 /* ================= clock ================= */
-let clockId=0, t0=performance.now();
+let clockId=0, t0=performance.now(), patternEpoch=0;
 function now(){ return bus.ready ? bus.ctx.currentTime : (performance.now()-t0)/1000; }
 const LOOKAHEAD=1.5;   // đặt lịch xa để audio chạy liên tục cả khi tab ẩn (timer nền bị kẹp ~1s)
 
@@ -598,20 +598,21 @@ const DEFS={
       const rephase=n.p.mode==="rephase", cyc=n.p.cycle;
       const per=i=> rephase ? cyc/(3+i) : base*(1+d*i);   // rephase: chu kỳ hài hòa → hội tụ về 0
       const s=n.state;
+      const te=t-patternEpoch;   // thời gian đã trừ epoch — reset về ~0 mỗi khi bấm Record
       if(s.clockId!==clockId||s.count!==count||s.lines!==lines){
-        s.clockId=clockId; s.count=count; s.lines=lines; s.lastScan=t;
+        s.clockId=clockId; s.count=count; s.lines=lines; s.lastScan=te;
       }
-      if(t-s.lastScan>1.5) s.lastScan=t;      // bỏ backlog khi treo lâu (vd máy ngủ) — chống bùng nổ
-      const horizon=t+LOOKAHEAD, trig=[], phases=[];
+      if(te-s.lastScan>1.5) s.lastScan=te;    // bỏ backlog khi treo lâu (vd máy ngủ) — chống bùng nổ
+      const horizon=te+LOOKAHEAD, trig=[], phases=[];
       for(let i=0;i<count;i++){
         const p=per(i);
-        phases.push((t/p)%1);
+        phases.push((te/p)%1);
         for(let j=0;j<lines;j++){
           const off=j/lines;                    // crossing at phase j/lines
           let k=Math.ceil(s.lastScan/p-off);
           while((k+off)*p<horizon){
-            const tt=(k+off)*p;
-            if(tt>=s.lastScan){ trig.push({ring:i,of:count,time:tt,vel:.7}); vp.schedule(i,tt); }
+            const ttShifted=(k+off)*p;
+            if(ttShifted>=s.lastScan){ const tt=ttShifted+patternEpoch; trig.push({ring:i,of:count,time:tt,vel:.7}); vp.schedule(i,tt); }
             k++;
           }
         }
@@ -619,8 +620,8 @@ const DEFS={
       if(rephase){                              // climax: mọi vòng trùng pha tại bội số của cycle
         let kc=Math.ceil(s.lastScan/cyc);
         while(kc*cyc<horizon){
-          const at=kc*cyc;
-          if(at>=s.lastScan&&at>0){ bus.playImpact(at); vp.boom(at); }
+          const atShifted=kc*cyc;
+          if(atShifted>=s.lastScan&&atShifted>0){ const at=atShifted+patternEpoch; bus.playImpact(at); vp.boom(at); }
           kc++;
         }
       }
@@ -2249,6 +2250,8 @@ const recVol=document.getElementById("recVol");
 recVol.addEventListener("input",()=>{ if(bus.ready) bus.recGain.gain.value=+recVol.value; });
 recBtn.addEventListener("click",async()=>{
   if(!recorder.active){
+    patternEpoch=now(); clockId++;   // nhạc/hình bắt đầu lại từ pha 0 mỗi khi bấm Record
+    elapsed=0;
     try{ await recorder.start(document.body.classList.contains("simple")?"viewport":"app"); }
     catch(err){ console.warn("record start failed:",err); recorder.stop(); }
   } else recorder.stop();
