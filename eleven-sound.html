@@ -189,6 +189,7 @@
       <option value="thien">Zen</option>
       <option value="default">Dreamscape</option>
       <option value="rain">Rain</option>
+      <option value="rootchakra">Root Chakra</option>
     </select>
     <button id="nextBtn" title="Next preset">▶</button>
     <button id="saveBtn">Save JSON</button>
@@ -1293,8 +1294,32 @@ function buildCosmos(){
   C(lf,"value",rg,"value","value"); C(rg,"value",gl,"value","value");
   C(lf,"value",rt,"value","value"); C(rt,"value",tr,"value","value");
 }
+function buildRootChakra(){
+  /* grounding: trầm, vững chãi, an toàn — bass thay pluck, wet/size thấp, không camera fly */
+  clearGraph();
+  const sc=addNode("scale",40,40,{scale:"pentatonic",root:"C",oct:2});
+  const dr=addNode("drift",40,240,{mode:"drift",period:6,inc:3,rings:6,lines:1});
+  const as=addNode("assign",280,120,{map:"low",vel:.6});
+  const hu=addNode("humanize",480,120,{tj:6,vj:12});
+  const ba=addNode("bass",700,80,{gain:.85});
+  const ac=addNode("activity",480,340);
+  const rp=addNode("remap",660,320,{min:.2,max:.5}), pd=addNode("pad",880,320,{root:"C"});
+  const rs=addNode("remap",660,440,{min:.25,max:.55}), su=addNode("sub",880,440,{root:"C"});
+  const lf=addNode("lfo",40,520,{rate:.025});
+  const rg=addNode("remap",260,520,{min:.2,max:.5}), gl=addNode("glow",480,520);
+  const rt=addNode("remap",260,640,{min:.3,max:.6}), tr=addNode("trail",480,640);
+  const st=addNode("style",480,760,{mode:"rings"});
+  const ms=addNode("master",1100,80,{wet:.35,size:3,vol:.8});
+  const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
+  C(sc,"notes",as,"notes","notes"); C(dr,"trig",as,"trig","trig");
+  C(as,"trig",hu,"trig","trig");    C(hu,"trig",ba,"trig","trig");
+  C(ac,"value",rp,"value","value"); C(rp,"value",pd,"intensity","value");
+  C(ac,"value",rs,"value","value"); C(rs,"value",su,"intensity","value");
+  C(lf,"value",rg,"value","value"); C(rg,"value",gl,"value","value");
+  C(lf,"value",rt,"value","value"); C(rt,"value",tr,"value","value");
+}
 const PRESETS={lucid:buildLucid, cosmos:buildCosmos, calm:buildCalm, hoatau:buildHoaTau, deep:buildDeep,
-               musicbox:buildMusicBox, thien:buildThien, default:buildDefault, rain:buildRain};
+               musicbox:buildMusicBox, thien:buildThien, default:buildDefault, rain:buildRain, rootchakra:buildRootChakra};
 
 /* ================= random generator (an toàn, theo rule) ================= */
 const R={ pick:a=>a[Math.floor(Math.random()*a.length)],
