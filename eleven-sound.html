@@ -190,6 +190,7 @@
       <option value="default">Dreamscape</option>
       <option value="rain">Rain</option>
       <option value="rootchakra">Root Chakra</option>
+      <option value="blackhole">Black Hole</option>
     </select>
     <button id="nextBtn" title="Next preset">▶</button>
     <button id="saveBtn">Save JSON</button>
@@ -855,6 +856,35 @@ const DEFS={
     params:[{k:"amt",label:"amount",type:"range",min:0,max:1,step:.05,v:.5}],
     eval(n,t,inp){ const v=clamp(inp.value??n.p.amt,0,1); vp.particlesAmt=v; n.state.meter=v; return {out:v}; },
     dispose(){ vp.particlesAmt=0; } },
+  blackhole:{ title:"BLACK HOLE", color:"#b48cff", ins:{value:"value"}, outs:{out:"viz"}, meter:true,
+    params:[
+      {k:"showCenter",label:"center",type:"select",opts:["on","off"],v:"on"},
+      {k:"voidRadius",label:"core radius",type:"range",min:5,max:30,step:1,v:13},
+      {k:"voidX",label:"center X",type:"range",min:0,max:100,step:1,v:50},
+      {k:"voidY",label:"center Y",type:"range",min:0,max:100,step:1,v:50},
+      {k:"outerRadius",label:"disk radius",type:"range",min:10,max:100,step:1,v:74},
+      {k:"count",label:"particles",type:"range",min:100,max:5000,step:50,v:1600},
+      {k:"size",label:"particle size",type:"range",min:1,max:50,step:1,v:13},
+      {k:"trail",label:"trail",type:"range",min:0,max:200,step:1,v:46},
+      {k:"tilt",label:"tilt",type:"range",min:0,max:90,step:1,v:22},
+      {k:"sideway",label:"sideway tilt",type:"range",min:0,max:360,step:5,v:160},
+      {k:"inflow",label:"gravity inflow",type:"range",min:0,max:20,step:1,v:0},
+      {k:"orbitSpeed",label:"speed",type:"range",min:0,max:10,step:.5,v:.5},
+      {k:"color",label:"color",type:"select",opts:["mono","cyan","violet","amber","ember","rainbow"],v:"cyan"},
+    ],
+    eval(n,t,inp){
+      vp.mode="blackhole";
+      const c=vp.bhCfg;
+      c.showCenter=n.p.showCenter!=="off";
+      c.voidRadius=+n.p.voidRadius; c.voidX=+n.p.voidX; c.voidY=+n.p.voidY;
+      c.outerRadius=+n.p.outerRadius; c.count=+n.p.count; c.size=+n.p.size;
+      c.tilt=+n.p.tilt; c.sideway=+n.p.sideway; c.inflow=+n.p.inflow;
+      c.orbitSpeed=+n.p.orbitSpeed; c.color=n.p.color;
+      c.trail=+n.p.trail;                           // 0..200, fade riêng trong draw()
+      const v=inp.value!=null?clamp(inp.value,0,1):0;
+      vp.bhMod=v; n.state.meter=v; return {out:v};
+    },
+    dispose(){ vp.mode="rings"; vp.bhMod=0; vp.bhFlare=0; vp.trail=.35; } },
 
   /* ---- output endpoints (gom cuối + đèn tín hiệu) ---- */
   audioout:{ title:"AUDIO OUT", color:"#ff8f6b", ins:{in:"audio"}, outs:{}, meter:true, params:[],
@@ -922,6 +952,8 @@ const DOCS={
     params:"<b>amount</b>: độ đậm đường nối (đè bởi value nếu có nối)."},
   particles:{desc:"Sink hình ảnh: bắn <b>hạt</b> mỗi khi có điểm phát — thêm lấp lánh.",
     params:"<b>amount</b>: mật độ hạt (đè bởi value nếu có nối)."},
+  blackhole:{desc:"Visual chính <b>hố đen</b>: đĩa bồi tụ nghiêng gồm hàng nghìn hạt xoay quanh quả cầu chân trời sự kiện; hạt để lại vệt xoắn. Khi bật sẽ chiếm toàn khung thay cho rings. Mỗi <b>nốt kêu</b> đĩa lóe/xoáy mạnh một nhịp. Nối <b>value</b> (vd ACTIVITY) để nhạc điều biến độ sáng + tốc xoáy.",
+    params:"<b>center</b>: hiện/ẩn quả cầu.<br><b>core/disk radius</b>: bán kính lõi & tầm với đĩa.<br><b>center X/Y</b>: vị trí tâm.<br><b>particles / size</b>: số lượng & cỡ hạt.<br><b>trail</b>: độ dài vệt.<br><b>tilt / sideway tilt</b>: độ nghiêng & xoay đĩa.<br><b>gravity inflow</b>: tốc xoáy vào lõi (0 = quỹ đạo ổn định).<br><b>speed</b>: tốc quay.<br><b>color</b>: bảng màu hạt."},
   audioout:{desc:"<b>Điểm cuối âm thanh</b>: gom các nhạc cụ về một chỗ cho graph dễ đọc. Đèn ▸value nhấp nháy theo mật độ nốt đi tới. Nối cổng <b>out</b> của nhạc cụ vào <b>in</b>. (Âm thanh vẫn phát ở nhạc cụ; node này để theo dõi/tổ chức.)",
     params:"(đèn tín hiệu, không có thông số)"},
   visualout:{desc:"<b>Điểm cuối hình ảnh</b>: gom các sink visual (glow/trail/…) về một chỗ. Đèn ▸value hiện mức tín hiệu đang tới.",
@@ -1318,15 +1350,38 @@ function buildRootChakra(){
   C(lf,"value",rg,"value","value"); C(rg,"value",gl,"value","value");
   C(lf,"value",rt,"value","value"); C(rt,"value",tr,"value","value");
 }
+function buildBlackHole(){
+  /* Event Horizon: hố đen là visual chính — đĩa xoay + hạt lóe theo nốt, nền ambient sâu */
+  clearGraph();
+  const sc=addNode("scale",40,40,{scale:"pentatonic",root:"C",oct:2});
+  const dr=addNode("drift",40,240,{mode:"drift",period:6,inc:3,rings:8,lines:1});
+  const as=addNode("assign",280,120,{map:"ordered",vel:.55});
+  const hu=addNode("humanize",480,120,{tj:8,vj:14});
+  const be=addNode("bell",700,60,{gain:.4});
+  const ba=addNode("bass",700,200,{gain:.7});
+  const ac=addNode("activity",480,360);
+  const rp=addNode("remap",660,360,{min:.2,max:.5}), pd=addNode("pad",880,360,{root:"C"});
+  const rs=addNode("remap",660,480,{min:.2,max:.5}), su=addNode("sub",880,480,{root:"C"});
+  const bh=addNode("blackhole",480,660,{count:1600,size:13,trail:46,tilt:22,sideway:160,orbitSpeed:.5,color:"cyan",outerRadius:74});
+  const rb=addNode("remap",240,660,{min:.15,max:.9});
+  const ms=addNode("master",1120,80,{wet:.6,size:6,vol:.8});
+  const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
+  C(sc,"notes",as,"notes","notes"); C(dr,"trig",as,"trig","trig");
+  C(as,"trig",hu,"trig","trig");    C(hu,"trig",be,"trig","trig"); C(hu,"trig",ba,"trig","trig");
+  C(ac,"value",rp,"value","value"); C(rp,"value",pd,"intensity","value");
+  C(ac,"value",rs,"value","value"); C(rs,"value",su,"intensity","value");
+  C(ac,"value",rb,"value","value"); C(rb,"value",bh,"value","value");   // nhạc → sáng + tốc xoáy đĩa
+}
 const PRESETS={lucid:buildLucid, cosmos:buildCosmos, calm:buildCalm, hoatau:buildHoaTau, deep:buildDeep,
-               musicbox:buildMusicBox, thien:buildThien, default:buildDefault, rain:buildRain, rootchakra:buildRootChakra};
+               musicbox:buildMusicBox, thien:buildThien, default:buildDefault, rain:buildRain, rootchakra:buildRootChakra,
+               blackhole:buildBlackHole};
 
 /* ================= random generator (an toàn, theo rule) ================= */
 const R={ pick:a=>a[Math.floor(Math.random()*a.length)],
           rint:(a,b)=>a+Math.floor(Math.random()*(b-a+1)),
           rnd:(a,b)=>a+Math.random()*(b-a),
           chance:p=>Math.random()<p };
-const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","camera","visualout"];
+const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","camera","blackhole","visualout"];
 const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
 
 function randomVisual(){
@@ -1347,6 +1402,19 @@ function randomVisual(){
   const act=[...nodes.values()].find(n=>n.type==="activity");
   if(!lfo) lfo=addNode("lfo",40,760,{rate:+R.rnd(.03,.12).toFixed(2)});
   const srcs=act?[lfo,act]:[lfo,lfo];
+
+  // ~20% cơ hội: hố đen là visual chính (standalone, bỏ qua cụm style/shape/camera)
+  if(R.chance(.2)){
+    const src=R.pick(srcs);
+    const bh=addNode("blackhole",300,760,{
+      count:R.pick([900,1200,1600,2400]), size:R.rint(6,18), trail:R.rint(40,140),
+      tilt:R.rint(12,30), sideway:R.rint(120,210), orbitSpeed:+R.rnd(.5,3).toFixed(1),
+      color:R.pick(["mono","cyan","violet","amber","ember","rainbow"]), outerRadius:R.rint(62,82)});
+    const rm=addNode("remap",560,760,{min:.2,max:.9});
+    C(src,"value",rm,"value","value"); C(rm,"value",bh,"value","value");
+    const vo=addNode("visualout",1080,760); C(bh,"out",vo,"in","viz");
+    evalGraph(now()); return;
+  }
 
   const styleMode=R.pick(["rings","pendulum","dna","lattice","cone"]);
   addNode("style",300,760,{mode:styleMode});
@@ -1439,6 +1507,15 @@ function drawShape(ctx,x,y,s,shape){
     ctx.beginPath(); ctx.arc(x,y,s,0,Math.PI*2); ctx.fill();
   }
 }
+// palette hạt cho black hole (thay mảng màu tự do của component gốc bằng bộ dựng sẵn)
+const BH_PALETTES={
+  mono:[[255,255,255],[220,225,235],[180,190,210],[150,160,185]],
+  cyan:[[120,230,255],[90,200,235],[200,250,255],[150,220,245]],
+  violet:[[190,150,255],[150,110,235],[215,185,255],[170,130,245]],
+  amber:[[255,205,130],[255,175,95],[255,228,175],[255,195,120]],
+  ember:[[255,125,85],[255,95,60],[255,175,125],[255,145,100]],
+  rainbow:[[255,120,120],[255,225,120],[120,255,160],[120,200,255],[200,140,255]],
+};
 const vp={
   cv:document.getElementById("vpCanvas"),
   bg:document.getElementById("vpBg"),
@@ -1447,6 +1524,11 @@ const vp={
   camera:{mode:"off",speed:.2},
   flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
   boomLevel:0, bgW:0, stars:[],
+  // ---- black hole (đĩa bồi tụ) ----
+  bh:[], bhFlare:0, bhMod:0,
+  bhCfg:{ showCenter:true, voidRadius:13, voidX:50, voidY:50, outerRadius:74,
+          count:1600, size:13, trail:46, tilt:22, sideway:160, inflow:0, orbitSpeed:.5, color:"cyan" },
+  bhSeed:{ count:0, outerR:0, voidR:0 },
   schedule(ring,time){ if(document.hidden) return; this.pending.push({ring,time}); },
   boom(time){ if(document.hidden) return; this.pending.push({boom:true,time}); },
   drawSpaceBg(){
@@ -1506,10 +1588,31 @@ const vp={
     if(cv.width!==w*devicePixelRatio){ cv.width=w*devicePixelRatio; cv.height=h*devicePixelRatio; this.drawSpaceBg(); }
     ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
     // xoá dần khung (trong suốt) để lộ nền vũ trụ phía sau
-    const fadeOut=(0.10+(1-this.trail)*0.30).toFixed(3);
-    ctx.globalCompositeOperation="destination-out";
-    ctx.fillStyle=`rgba(0,0,0,${fadeOut})`; ctx.fillRect(0,0,w,h);
-    ctx.globalCompositeOperation="source-over";
+    if(this.mode==="blackhole"){
+      // clear sạch mỗi frame (không tích luỹ) → hết "sương xám" residue, nebula vẫn hiện;
+      // vệt do drawBlackHole vẽ tường minh (chuỗi chấm theo cung quỹ đạo)
+      ctx.clearRect(0,0,w,h);
+    }else{
+      const fadeOut=(0.10+(1-this.trail)*0.30).toFixed(3);
+      ctx.globalCompositeOperation="destination-out";
+      ctx.fillStyle=`rgba(0,0,0,${fadeOut})`; ctx.fillRect(0,0,w,h);
+      ctx.globalCompositeOperation="source-over";
+    }
+    if(this.mode==="blackhole"){                  // ---- black hole: visual chính, thay rings ----
+      this.drawStars(ctx,t,dt);                   // giữ sao lấp lánh ở nền (sau đĩa, trên nebula)
+      const hits=this.spawnQ.length;
+      if(hits>0){                                 // mỗi nốt kêu → lóe toàn đĩa + set flare cho cụm hạt
+        this.bhFlare=Math.min(1,this.bhFlare+0.3*hits);
+        const bh=this.bh, n=Math.min(bh.length,16+hits*6);
+        for(let k=0;k<n;k++) bh[(Math.random()*bh.length)|0].flare=1;
+      }
+      if(this.boomLevel>0.01){                    // drop → lóe lớn
+        this.bhFlare=Math.min(1.6,this.bhFlare+this.boomLevel*0.6);
+        this.boomLevel=Math.max(0,this.boomLevel-dt*1.1);
+      }
+      this.drawBlackHole(ctx,t,dt,w,h);
+      this.spawnQ.length=0; return;               // không vẽ rings/balls
+    }
     this.drawStars(ctx,t,dt);                     // sao lấp lánh (mọi khung)
     const drift=[...nodes.values()].find(n=>n.type==="drift");
     if(!drift||!drift.state.phases){ this.drawParticles(ctx,dt); this.spawnQ.length=0; return; }
@@ -1726,6 +1829,107 @@ const vp={
       ctx.lineWidth=r.big?2.5:1.5;
       ctx.beginPath(); ctx.arc(r.x,r.y,rad,0,Math.PI*2); ctx.stroke();
     }
+  },
+  /* ---- black hole: seed hạt đĩa bồi tụ (density cao gần lõi) ---- */
+  initBlackHole(w,h){
+    const c=this.bhCfg, minR=Math.min(w,h)/2;
+    const voidR=Math.max(6, c.voidRadius/100*minR);
+    const outerR=voidR+clamp(c.outerRadius,0,100)/100*(minR-voidR);
+    const count=clamp(c.count|0,50,5000);
+    const pal=BH_PALETTES[c.color]||BH_PALETTES.mono;
+    const pts=[];
+    for(let i=0;i<count;i++){
+      pts.push({ angle:Math.random()*Math.PI*2,
+        radius:voidR+Math.pow(Math.random(),2)*(outerR-voidR),
+        height:(Math.random()-0.5)*16, speedOffset:0.75+Math.random()*0.5,
+        colorIdx:Math.floor(Math.random()*pal.length), flare:0 });
+    }
+    this.bh=pts; this.bhSeed={count,outerR,voidR};
+  },
+  /* ---- black hole: vẽ đĩa nghiêng + quả cầu chân trời (occlusion 3D) ---- */
+  drawBlackHole(ctx,t,dt,w,h){
+    const c=this.bhCfg, PERSPECTIVE=1300, minR=Math.min(w,h)/2;
+    const voidR=Math.max(6, c.voidRadius/100*minR);
+    const outerR=voidR+clamp(c.outerRadius,0,100)/100*(minR-voidR);
+    if(!this.bh.length || this.bhSeed.count!==clamp(c.count|0,50,5000)
+       || Math.abs(this.bhSeed.outerR-outerR)>0.5 || Math.abs(this.bhSeed.voidR-voidR)>0.5)
+      this.initBlackHole(w,h);
+    const pal=BH_PALETTES[c.color]||BH_PALETTES.mono;
+    const voidCx=c.voidX/100*w, voidCy=c.voidY/100*h;
+    const tR=c.tilt*Math.PI/180, sR=c.sideway*Math.PI/180;
+    const cT=Math.cos(tR), sT=Math.sin(tR), cS=Math.cos(sR), sS=Math.sin(sR);
+    const sizePx=0.5+(clamp(c.size,1,50)-1)*(4/49);
+    const flare=this.bhFlare, mod=this.bhMod, k=dt*60;   // chuẩn hoá ~60fps
+    const orbit=c.orbitSpeed*(1+mod*0.8+flare*0.6), pull=Math.max(0,c.inflow)/2;
+    const pts=this.bh, bg=[], fg=[];
+    // đuôi vệt tường minh (thay tích luỹ-fade → hết residue): nét liền dọc cung quỹ đạo (mượt, không rời hạt)
+    const arc=clamp(c.trail,0,200)/200*1.4;                   // độ dài cung đuôi (radian)
+    const N = arc<=0 ? 0 : Math.min(24, Math.max(2, Math.floor(9000/Math.max(1,pts.length))));
+    const astep = N>0 ? arc/N : 0;
+    // chiếu 1 điểm (angle,radius,height) → vị trí màn hình + z
+    const proj=(ang,rad,hgt)=>{
+      const cA=Math.cos(ang), sA=Math.sin(ang);
+      const xb=rad*cA, yb=hgt, zb=rad*sA;
+      const y1=yb*cT+zb*sT, z1=-yb*sT+zb*cT;                  // tilt quanh X
+      const x3=xb*cS-y1*sS, y3=xb*sS+y1*cS, z3=z1;            // roll quanh Z
+      const sc=PERSPECTIVE/(PERSPECTIVE+z3);
+      return {px:voidCx+x3*sc, py:voidCy+y3*sc, z:z3, sc};
+    };
+    const inb=o=>o.px>=-30&&o.px<=w+30&&o.py>=-30&&o.py<=h+30;
+    for(let i=0;i<pts.length;i++){
+      const p=pts[i];
+      const sf=Math.sqrt(voidR/Math.max(p.radius,10));
+      p.angle += orbit*sf*p.speedOffset*0.012*k;
+      p.radius -= pull*sf*p.speedOffset*k;
+      if(p.flare>0) p.flare=Math.max(0,p.flare-dt*2.2);
+      if(p.radius<voidR){                       // bị nuốt → hồi sinh ở rìa ngoài
+        p.radius=voidR+(0.7+Math.random()*0.3)*(outerR-voidR);
+        p.angle=Math.random()*Math.PI*2; p.height=(Math.random()-0.5)*16; continue;
+      }
+      const col=pal[p.colorIdx%pal.length];
+      const h0=proj(p.angle,p.radius,p.height);
+      const depth=Math.max(0.35,1-((h0.z+outerR)/(2*outerR))*0.45);
+      const bright=Math.min(1, depth*(0.55+this.glow*0.55+flare*0.4)+p.flare*0.5);
+      const size=Math.max(0.3,sizePx*h0.sc)*(1+p.flare*2);   // hạt phình ~3x khi nốt kêu
+      const layer = h0.z>=0 ? bg : fg;                        // occlusion thô: cả đuôi theo lớp của đầu
+      // đuôi = nét liền qua head + N điểm lùi ngược chiều quay (mượt nhờ lineCap round)
+      if(N>0){
+        const line=[h0.px,h0.py]; let any=inb(h0);
+        for(let j=1;j<=N;j++){ const tp=proj(p.angle-astep*j, p.radius, p.height); line.push(tp.px,tp.py); any=any||inb(tp); }
+        if(any) layer.push({kind:1, line, z:h0.z, col, w:Math.max(0.7,size*0.9), a:Math.min(1,bright*0.9)});
+      }
+      // đầu (chấm sáng)
+      if(inb(h0)) layer.push({px:h0.px,py:h0.py,size,z:h0.z,col,bright});
+    }
+    bg.sort((a,b)=>b.z-a.z); fg.sort((a,b)=>b.z-a.z);
+    ctx.lineCap="round"; ctx.lineJoin="round";
+    const paint=arr=>{ for(const o of arr){
+      if(o.kind===1){                                // vệt đuôi: 2 lớp comet (rộng mờ + mảnh sáng nửa đầu)
+        const L=o.line, c0=o.col;
+        ctx.strokeStyle=`rgba(${c0[0]},${c0[1]},${c0[2]},${(o.a*0.28).toFixed(3)})`; ctx.lineWidth=o.w*1.1;
+        ctx.beginPath(); ctx.moveTo(L[0],L[1]); for(let m=2;m<L.length;m+=2) ctx.lineTo(L[m],L[m+1]); ctx.stroke();
+        const half=Math.max(4,(L.length>>1)&~1);      // nửa đầu đuôi, số chẵn
+        ctx.strokeStyle=`rgba(${c0[0]},${c0[1]},${c0[2]},${(o.a*0.5).toFixed(3)})`; ctx.lineWidth=o.w*0.65;
+        ctx.beginPath(); ctx.moveTo(L[0],L[1]); for(let m=2;m<half;m+=2) ctx.lineTo(L[m],L[m+1]); ctx.stroke();
+      }else{                                          // đầu hạt: fillRect (nhanh)
+        ctx.fillStyle=`rgba(${o.col[0]},${o.col[1]},${o.col[2]},${o.bright.toFixed(3)})`;
+        const s=o.size; ctx.fillRect(o.px-s,o.py-s,s*2,s*2);
+      }
+    } };
+    paint(bg);                                  // hạt phía sau
+    if(c.showCenter){                           // quả cầu chân trời sự kiện
+      const g=ctx.createRadialGradient(voidCx-voidR*0.25,voidCy-voidR*0.3,voidR*0.05,voidCx,voidCy,voidR);
+      g.addColorStop(0,'rgba(10,10,12,1)'); g.addColorStop(0.65,'rgba(0,0,0,1)');
+      g.addColorStop(0.92,'rgba(18,18,24,1)'); g.addColorStop(1,'rgba(18,18,24,0.9)');
+      ctx.fillStyle=g; ctx.beginPath(); ctx.arc(voidCx,voidCy,voidR,0,Math.PI*2); ctx.fill();
+      const rg=ctx.createRadialGradient(voidCx,voidCy,voidR*0.86,voidCx,voidCy,voidR*1.04);
+      rg.addColorStop(0,'rgba(255,255,255,0)');
+      rg.addColorStop(0.7,`rgba(185,195,225,${(0.05+flare*0.28).toFixed(3)})`);
+      rg.addColorStop(1,'rgba(185,195,225,0)');
+      ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(voidCx,voidCy,voidR*1.04,0,Math.PI*2); ctx.fill();
+    }
+    paint(fg);                                  // hạt phía trước
+    if(this.bhFlare>0) this.bhFlare=Math.max(0,this.bhFlare-dt*2.5);
   }
 };
 
@@ -2001,7 +2205,7 @@ const PALETTE_GROUPS=[
   ["SOURCES",["scale","drift","lfo","activity"]],
   ["PROCESSORS",["assign","humanize","prob","echo","ringfilter","transpose","remap"]],
   ["SINK · AUDIO",["pluck","marimba","bell","bass","pad","sub","noise","drop","master"]],
-  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","particles"]],
+  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","particles","blackhole"]],
   ["OUTPUT",["audioout","visualout"]],
 ];
 const pal=document.getElementById("palette");
