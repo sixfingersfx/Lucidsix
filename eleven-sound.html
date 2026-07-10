@@ -870,7 +870,8 @@ const DEFS={
       {k:"sideway",label:"sideway tilt",type:"range",min:0,max:360,step:5,v:160},
       {k:"inflow",label:"gravity inflow",type:"range",min:0,max:20,step:1,v:0},
       {k:"orbitSpeed",label:"speed",type:"range",min:0,max:10,step:.5,v:.5},
-      {k:"color",label:"color",type:"select",opts:["mono","cyan","violet","amber","ember","rainbow"],v:"cyan"},
+      {k:"lensing",label:"lensing",type:"range",min:0,max:100,step:1,v:60},
+      {k:"color",label:"color",type:"select",opts:["blackbody","mono","cyan","violet","amber","ember","rainbow"],v:"blackbody"},
     ],
     eval(n,t,inp){
       vp.mode="blackhole";
@@ -879,12 +880,38 @@ const DEFS={
       c.voidRadius=+n.p.voidRadius; c.voidX=+n.p.voidX; c.voidY=+n.p.voidY;
       c.outerRadius=+n.p.outerRadius; c.count=+n.p.count; c.size=+n.p.size;
       c.tilt=+n.p.tilt; c.sideway=+n.p.sideway; c.inflow=+n.p.inflow;
-      c.orbitSpeed=+n.p.orbitSpeed; c.color=n.p.color;
+      c.orbitSpeed=+n.p.orbitSpeed; c.color=n.p.color; c.lensing=+n.p.lensing;
       c.trail=+n.p.trail;                           // 0..200, fade riêng trong draw()
       const v=inp.value!=null?clamp(inp.value,0,1):0;
       vp.bhMod=v; n.state.meter=v; return {out:v};
     },
     dispose(){ vp.mode="rings"; vp.bhMod=0; vp.bhFlare=0; vp.trail=.35; } },
+  planet:{ title:"PLANET", color:"#b48cff", ins:{value:"value"}, outs:{out:"viz"}, meter:true,
+    params:[
+      {k:"planetColor",label:"planet",type:"select",opts:["sand","ocean","rust","ice","violet"],v:"sand"},
+      {k:"planetRadius",label:"planet radius",type:"range",min:8,max:35,step:1,v:24},
+      {k:"ringStart",label:"ring start",type:"range",min:110,max:220,step:5,v:160},
+      {k:"ringWidth",label:"ring width",type:"range",min:20,max:150,step:5,v:140},
+      {k:"gaps",label:"ring gaps",type:"range",min:0,max:4,step:1,v:2},
+      {k:"count",label:"particles",type:"range",min:100,max:5000,step:50,v:1400},
+      {k:"size",label:"particle size",type:"range",min:1,max:50,step:1,v:10},
+      {k:"trail",label:"trail",type:"range",min:0,max:200,step:1,v:40},
+      {k:"tilt",label:"tilt",type:"range",min:0,max:90,step:1,v:18},
+      {k:"sideway",label:"sideway tilt",type:"range",min:0,max:360,step:5,v:160},
+      {k:"orbitSpeed",label:"speed",type:"range",min:0,max:10,step:.5,v:.5},
+      {k:"color",label:"ring color",type:"select",opts:["mono","cyan","violet","amber","ember","rainbow"],v:"mono"},
+    ],
+    eval(n,t,inp){
+      vp.mode="planet";
+      const c=vp.plCfg;
+      c.planetColor=n.p.planetColor; c.planetRadius=+n.p.planetRadius;
+      c.ringStart=+n.p.ringStart; c.ringWidth=+n.p.ringWidth; c.gaps=+n.p.gaps;
+      c.count=+n.p.count; c.size=+n.p.size; c.trail=+n.p.trail;
+      c.tilt=+n.p.tilt; c.sideway=+n.p.sideway; c.orbitSpeed=+n.p.orbitSpeed; c.color=n.p.color;
+      const v=inp.value!=null?clamp(inp.value,0,1):0;
+      vp.bhMod=v; n.state.meter=v; return {out:v};
+    },
+    dispose(){ vp.mode="rings"; vp.bhMod=0; vp.bhFlare=0; } },
 
   /* ---- output endpoints (gom cuối + đèn tín hiệu) ---- */
   audioout:{ title:"AUDIO OUT", color:"#ff8f6b", ins:{in:"audio"}, outs:{}, meter:true, params:[],
@@ -952,8 +979,10 @@ const DOCS={
     params:"<b>amount</b>: độ đậm đường nối (đè bởi value nếu có nối)."},
   particles:{desc:"Sink hình ảnh: bắn <b>hạt</b> mỗi khi có điểm phát — thêm lấp lánh.",
     params:"<b>amount</b>: mật độ hạt (đè bởi value nếu có nối)."},
-  blackhole:{desc:"Visual chính <b>hố đen</b>: đĩa bồi tụ nghiêng gồm hàng nghìn hạt xoay quanh quả cầu chân trời sự kiện; hạt để lại vệt xoắn. Khi bật sẽ chiếm toàn khung thay cho rings. Mỗi <b>nốt kêu</b> đĩa lóe/xoáy mạnh một nhịp. Nối <b>value</b> (vd ACTIVITY) để nhạc điều biến độ sáng + tốc xoáy.",
-    params:"<b>center</b>: hiện/ẩn quả cầu.<br><b>core/disk radius</b>: bán kính lõi & tầm với đĩa.<br><b>center X/Y</b>: vị trí tâm.<br><b>particles / size</b>: số lượng & cỡ hạt.<br><b>trail</b>: độ dài vệt.<br><b>tilt / sideway tilt</b>: độ nghiêng & xoay đĩa.<br><b>gravity inflow</b>: tốc xoáy vào lõi (0 = quỹ đạo ổn định).<br><b>speed</b>: tốc quay.<br><b>color</b>: bảng màu hạt."},
+  blackhole:{desc:"Visual chính <b>hố đen</b>: đĩa bồi tụ nghiêng gồm hàng nghìn hạt xoay quanh quả cầu chân trời sự kiện; hạt để lại vệt xoắn. <b>Lensing</b> bẻ cong ánh sáng phần đĩa phía sau thành vòng cung trên/dưới quả cầu + photon ring (kiểu Gargantua trong Interstellar). Mỗi <b>nốt kêu</b> đĩa lóe/xoáy mạnh một nhịp. Nối <b>value</b> (vd ACTIVITY) để nhạc điều biến độ sáng + tốc xoáy.",
+    params:"<b>center</b>: hiện/ẩn quả cầu.<br><b>core/disk radius</b>: bán kính lõi & tầm với đĩa.<br><b>center X/Y</b>: vị trí tâm.<br><b>particles / size</b>: số lượng & cỡ hạt.<br><b>trail</b>: độ dài vệt.<br><b>tilt / sideway tilt</b>: độ nghiêng & xoay đĩa.<br><b>gravity inflow</b>: tốc xoáy vào lõi (0 = quỹ đạo ổn định).<br><b>speed</b>: tốc quay.<br><b>lensing</b>: độ cong ánh sáng kiểu Interstellar (0 = tắt).<br><b>color</b>: bảng màu hạt."},
+  planet:{desc:"Visual chính <b>hành tinh có vành đai</b> kiểu Sao Thổ: quả cầu màu (có dải mây + hướng sáng) với vành đai hạt nghiêng, có thể khoét khe Cassini. Mỗi <b>nốt kêu</b> vành lóe + hạt phình. Nối <b>value</b> (vd ACTIVITY) để nhạc điều biến. Bấm Random cũng có thể sinh planet ngẫu nhiên.",
+    params:"<b>planet</b>: màu quả cầu (sand = Sao Thổ).<br><b>planet radius</b>: cỡ quả cầu.<br><b>ring start / width</b>: mép trong & bề rộng vành (% bán kính cầu).<br><b>ring gaps</b>: số khe Cassini (vị trí random mỗi lần).<br><b>particles / size / trail</b>: hạt vành + vệt.<br><b>tilt / sideway tilt / speed</b>: nghiêng, xoay, tốc quay.<br><b>ring color</b>: bảng màu hạt vành."},
   audioout:{desc:"<b>Điểm cuối âm thanh</b>: gom các nhạc cụ về một chỗ cho graph dễ đọc. Đèn ▸value nhấp nháy theo mật độ nốt đi tới. Nối cổng <b>out</b> của nhạc cụ vào <b>in</b>. (Âm thanh vẫn phát ở nhạc cụ; node này để theo dõi/tổ chức.)",
     params:"(đèn tín hiệu, không có thông số)"},
   visualout:{desc:"<b>Điểm cuối hình ảnh</b>: gom các sink visual (glow/trail/…) về một chỗ. Đèn ▸value hiện mức tín hiệu đang tới.",
@@ -1362,7 +1391,7 @@ function buildBlackHole(){
   const ac=addNode("activity",480,360);
   const rp=addNode("remap",660,360,{min:.2,max:.5}), pd=addNode("pad",880,360,{root:"C"});
   const rs=addNode("remap",660,480,{min:.2,max:.5}), su=addNode("sub",880,480,{root:"C"});
-  const bh=addNode("blackhole",480,660,{count:1600,size:13,trail:46,tilt:22,sideway:160,orbitSpeed:.5,color:"cyan",outerRadius:74});
+  const bh=addNode("blackhole",480,660,{count:1600,size:13,trail:46,tilt:22,sideway:160,orbitSpeed:.5,color:"blackbody",outerRadius:74});
   const rb=addNode("remap",240,660,{min:.15,max:.9});
   const ms=addNode("master",1120,80,{wet:.6,size:6,vol:.8});
   const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
@@ -1381,7 +1410,7 @@ const R={ pick:a=>a[Math.floor(Math.random()*a.length)],
           rint:(a,b)=>a+Math.floor(Math.random()*(b-a+1)),
           rnd:(a,b)=>a+Math.random()*(b-a),
           chance:p=>Math.random()<p };
-const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","camera","blackhole","visualout"];
+const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","camera","blackhole","planet","visualout"];
 const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
 
 function randomVisual(){
@@ -1403,16 +1432,24 @@ function randomVisual(){
   if(!lfo) lfo=addNode("lfo",40,760,{rate:+R.rnd(.03,.12).toFixed(2)});
   const srcs=act?[lfo,act]:[lfo,lfo];
 
-  // ~20% cơ hội: hố đen là visual chính (standalone, bỏ qua cụm style/shape/camera)
+  // ~20% cơ hội: disk scene là visual chính (hố đen hoặc hành tinh vành đai, standalone)
   if(R.chance(.2)){
     const src=R.pick(srcs);
-    const bh=addNode("blackhole",300,760,{
-      count:R.pick([900,1200,1600,2400]), size:R.rint(6,18), trail:R.rint(40,140),
-      tilt:R.rint(12,30), sideway:R.rint(120,210), orbitSpeed:+R.rnd(.5,3).toFixed(1),
-      color:R.pick(["mono","cyan","violet","amber","ember","rainbow"]), outerRadius:R.rint(62,82)});
+    const node=R.chance(.5)
+      ? addNode("blackhole",300,760,{
+          count:R.pick([900,1200,1600,2400]), size:R.rint(6,18), trail:R.rint(40,140),
+          tilt:R.rint(12,30), sideway:R.rint(120,210), orbitSpeed:+R.rnd(.5,1.5).toFixed(1),
+          lensing:R.rint(40,90),
+          color:R.pick(["blackbody","blackbody","mono","cyan","violet","amber","ember","rainbow"]), outerRadius:R.rint(62,82)})
+      : addNode("planet",300,760,{
+          planetColor:R.pick(["sand","ocean","rust","ice","violet"]),
+          planetRadius:R.rint(18,30), ringStart:R.rint(140,190), ringWidth:R.rint(100,150),
+          gaps:R.rint(0,4), count:R.pick([900,1200,1600]), size:R.rint(5,14), trail:R.rint(20,120),
+          tilt:R.rint(8,30), sideway:R.rint(120,210), orbitSpeed:+R.rnd(.4,2).toFixed(1),
+          color:R.pick(["mono","cyan","amber","ember"])});
     const rm=addNode("remap",560,760,{min:.2,max:.9});
-    C(src,"value",rm,"value","value"); C(rm,"value",bh,"value","value");
-    const vo=addNode("visualout",1080,760); C(bh,"out",vo,"in","viz");
+    C(src,"value",rm,"value","value"); C(rm,"value",node,"value","value");
+    const vo=addNode("visualout",1080,760); C(node,"out",vo,"in","viz");
     evalGraph(now()); return;
   }
 
@@ -1508,13 +1545,34 @@ function drawShape(ctx,x,y,s,shape){
   }
 }
 // palette hạt cho black hole (thay mảng màu tự do của component gốc bằng bộ dựng sẵn)
+// mỗi mảng xếp theo NÓNG (gần lõi, index 0) → NGUỘI (rìa ngoài, index cuối) để nội suy gradient nhiệt theo bán kính
 const BH_PALETTES={
+  blackbody:[[255,255,255],[255,225,180],[255,180,110],[255,120,60]],   // trắng-nóng → cam sâu, kiểu Gargantua/Interstellar
   mono:[[255,255,255],[220,225,235],[180,190,210],[150,160,185]],
-  cyan:[[120,230,255],[90,200,235],[200,250,255],[150,220,245]],
-  violet:[[190,150,255],[150,110,235],[215,185,255],[170,130,245]],
-  amber:[[255,205,130],[255,175,95],[255,228,175],[255,195,120]],
-  ember:[[255,125,85],[255,95,60],[255,175,125],[255,145,100]],
+  cyan:[[200,250,255],[120,230,255],[150,220,245],[90,200,235]],
+  violet:[[215,185,255],[190,150,255],[170,130,245],[150,110,235]],
+  amber:[[255,228,175],[255,205,130],[255,195,120],[255,175,95]],
+  ember:[[255,175,125],[255,145,100],[255,125,85],[255,95,60]],
   rainbow:[[255,120,120],[255,225,120],[120,255,160],[120,200,255],[200,140,255]],
+};
+const lerpCol=(a,b,t)=>{ t=clamp(t,0,1);
+  return [Math.round(a[0]+(b[0]-a[0])*t), Math.round(a[1]+(b[1]-a[1])*t), Math.round(a[2]+(b[2]-a[2])*t)]; };
+// value-noise 2D rẻ cho turbulence (glow lensing) — bài học từ thử nghiệm WebGL: thiếu noise texture
+// làm vùng sáng trông "phẳng/giả"; hash+smoothstep bilinear, không cần simplex 3D đầy đủ
+const _nHash=(x,y)=>{ const s=Math.sin(x*127.1+y*311.7)*43758.5453; return s-Math.floor(s); };
+const noise2=(x,y)=>{
+  const xi=Math.floor(x), yi=Math.floor(y), xf=x-xi, yf=y-yi;
+  const a=_nHash(xi,yi), b=_nHash(xi+1,yi), c=_nHash(xi,yi+1), d=_nHash(xi+1,yi+1);
+  const ux=xf*xf*(3-2*xf), uy=yf*yf*(3-2*yf);
+  return a+(b-a)*ux+(c-a)*uy*(1-ux)+(d-b)*ux*uy;
+};
+// palette quả cầu hành tinh (hi=vùng sáng, mid=thân, lo=vùng tối/band)
+const PLANET_PALETTES={
+  sand:  {hi:[238,214,168], mid:[206,168,112], lo:[128,94,58]},
+  ocean: {hi:[168,214,240], mid:[86,140,200],  lo:[36,66,120]},
+  rust:  {hi:[240,178,140], mid:[196,110,72],  lo:[110,52,34]},
+  ice:   {hi:[225,240,250], mid:[168,196,222], lo:[96,120,160]},
+  violet:{hi:[214,184,244], mid:[150,112,200], lo:[80,54,124]},
 };
 const vp={
   cv:document.getElementById("vpCanvas"),
@@ -1524,11 +1582,14 @@ const vp={
   camera:{mode:"off",speed:.2},
   flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
   boomLevel:0, bgW:0, stars:[],
-  // ---- black hole (đĩa bồi tụ) ----
-  bh:[], bhFlare:0, bhMod:0,
+  // ---- disk scenes: black hole (đĩa bồi tụ) & planet (vành Sao Thổ) ----
+  bh:[], bhFlare:0, bhMod:0, bhSeed:"",
   bhCfg:{ showCenter:true, voidRadius:13, voidX:50, voidY:50, outerRadius:74,
-          count:1600, size:13, trail:46, tilt:22, sideway:160, inflow:0, orbitSpeed:.5, color:"cyan" },
-  bhSeed:{ count:0, outerR:0, voidR:0 },
+          count:1600, size:13, trail:46, tilt:22, sideway:160, inflow:0, orbitSpeed:.5,
+          color:"blackbody", lensing:60 },
+  plCfg:{ planetColor:"sand", planetRadius:24, ringStart:160, ringWidth:140, gaps:2,
+          voidX:50, voidY:50, count:1400, size:10, trail:40, tilt:18, sideway:160,
+          orbitSpeed:.5, color:"mono" },
   schedule(ring,time){ if(document.hidden) return; this.pending.push({ring,time}); },
   boom(time){ if(document.hidden) return; this.pending.push({boom:true,time}); },
   drawSpaceBg(){
@@ -1588,9 +1649,9 @@ const vp={
     if(cv.width!==w*devicePixelRatio){ cv.width=w*devicePixelRatio; cv.height=h*devicePixelRatio; this.drawSpaceBg(); }
     ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
     // xoá dần khung (trong suốt) để lộ nền vũ trụ phía sau
-    if(this.mode==="blackhole"){
+    if(this.mode==="blackhole"||this.mode==="planet"){
       // clear sạch mỗi frame (không tích luỹ) → hết "sương xám" residue, nebula vẫn hiện;
-      // vệt do drawBlackHole vẽ tường minh (chuỗi chấm theo cung quỹ đạo)
+      // vệt do drawDiskScene vẽ tường minh (nét liền theo cung quỹ đạo)
       ctx.clearRect(0,0,w,h);
     }else{
       const fadeOut=(0.10+(1-this.trail)*0.30).toFixed(3);
@@ -1598,7 +1659,7 @@ const vp={
       ctx.fillStyle=`rgba(0,0,0,${fadeOut})`; ctx.fillRect(0,0,w,h);
       ctx.globalCompositeOperation="source-over";
     }
-    if(this.mode==="blackhole"){                  // ---- black hole: visual chính, thay rings ----
+    if(this.mode==="blackhole"||this.mode==="planet"){ // ---- disk scene: visual chính, thay rings ----
       this.drawStars(ctx,t,dt);                   // giữ sao lấp lánh ở nền (sau đĩa, trên nebula)
       const hits=this.spawnQ.length;
       if(hits>0){                                 // mỗi nốt kêu → lóe toàn đĩa + set flare cho cụm hạt
@@ -1610,7 +1671,7 @@ const vp={
         this.bhFlare=Math.min(1.6,this.bhFlare+this.boomLevel*0.6);
         this.boomLevel=Math.max(0,this.boomLevel-dt*1.1);
       }
-      this.drawBlackHole(ctx,t,dt,w,h);
+      this.drawDiskScene(ctx,t,dt,w,h,this.mode);
       this.spawnQ.length=0; return;               // không vẽ rings/balls
     }
     this.drawStars(ctx,t,dt);                     // sao lấp lánh (mọi khung)
@@ -1830,40 +1891,60 @@ const vp={
       ctx.beginPath(); ctx.arc(r.x,r.y,rad,0,Math.PI*2); ctx.stroke();
     }
   },
-  /* ---- black hole: seed hạt đĩa bồi tụ (density cao gần lõi) ---- */
-  initBlackHole(w,h){
-    const c=this.bhCfg, minR=Math.min(w,h)/2;
-    const voidR=Math.max(6, c.voidRadius/100*minR);
-    const outerR=voidR+clamp(c.outerRadius,0,100)/100*(minR-voidR);
-    const count=clamp(c.count|0,50,5000);
-    const pal=BH_PALETTES[c.color]||BH_PALETTES.mono;
+  /* ---- seed hạt đĩa: blackhole = power-law dày gần lõi; planet = annulus + khe Cassini ---- */
+  initDisk(kind,count,voidR,innerR,outerR,c){
+    const gaps=[];
+    if(kind==="planet"){                        // khoét 0–4 khe kiểu Cassini (vị trí ngẫu nhiên mỗi lần seed)
+      const gN=clamp((c.gaps|0)||0,0,4);
+      for(let g=0;g<gN;g++){
+        const gc=innerR+(0.15+0.7*Math.random())*(outerR-innerR);
+        const gw=(outerR-innerR)*(0.04+Math.random()*0.05);
+        gaps.push([gc-gw,gc+gw]);
+      }
+    }
+    const inGap=r=>gaps.some(([a,b])=>r>=a&&r<=b);
     const pts=[];
     for(let i=0;i<count;i++){
-      pts.push({ angle:Math.random()*Math.PI*2,
-        radius:voidR+Math.pow(Math.random(),2)*(outerR-voidR),
-        height:(Math.random()-0.5)*16, speedOffset:0.75+Math.random()*0.5,
-        colorIdx:Math.floor(Math.random()*pal.length), flare:0 });
+      let radius;
+      if(kind==="blackhole") radius=voidR+Math.pow(Math.random(),2)*(outerR-voidR);
+      else{ let tries=0; do{ radius=innerR+Math.random()*(outerR-innerR); }while(inGap(radius)&&++tries<8); }
+      pts.push({ angle:Math.random()*Math.PI*2, radius,
+        height:(Math.random()-0.5)*(kind==="planet"?6:16),   // vành Sao Thổ mỏng hơn
+        speedOffset:0.75+Math.random()*0.5,
+        tempJitter:(Math.random()-0.5)*0.16,   // biến thiên nhỏ quanh gradient nhiệt theo bán kính
+        flare:0 });
     }
-    this.bh=pts; this.bhSeed={count,outerR,voidR};
+    this.bh=pts;
   },
-  /* ---- black hole: vẽ đĩa nghiêng + quả cầu chân trời (occlusion 3D) ---- */
-  drawBlackHole(ctx,t,dt,w,h){
-    const c=this.bhCfg, PERSPECTIVE=1300, minR=Math.min(w,h)/2;
-    const voidR=Math.max(6, c.voidRadius/100*minR);
-    const outerR=voidR+clamp(c.outerRadius,0,100)/100*(minR-voidR);
-    if(!this.bh.length || this.bhSeed.count!==clamp(c.count|0,50,5000)
-       || Math.abs(this.bhSeed.outerR-outerR)>0.5 || Math.abs(this.bhSeed.voidR-voidR)>0.5)
-      this.initBlackHole(w,h);
+  /* ---- disk scene: dùng chung cho black hole & planet (đĩa hạt 3D + quả cầu trung tâm) ---- */
+  drawDiskScene(ctx,t,dt,w,h,kind){
+    const isBH=kind==="blackhole";
+    const c=isBH?this.bhCfg:this.plCfg, PERSPECTIVE=1300, minR=Math.min(w,h)/2;
+    let voidR,innerR,outerR;
+    if(isBH){
+      voidR=Math.max(6, c.voidRadius/100*minR); innerR=voidR;
+      outerR=voidR+clamp(c.outerRadius,0,100)/100*(minR-voidR);
+    }else{
+      voidR=Math.max(8, c.planetRadius/100*minR);                       // bán kính hành tinh
+      innerR=voidR*clamp(c.ringStart,105,300)/100;                      // mép trong vành
+      outerR=Math.min(minR*0.98, innerR+voidR*clamp(c.ringWidth,10,200)/100);
+    }
+    const count=clamp(c.count|0,50,5000);
+    const seedKey=kind+"|"+count+"|"+Math.round(innerR)+"|"+Math.round(outerR)+"|"+Math.round(voidR)+"|"+((c.gaps|0)||0)+"|"+c.color;
+    if(!this.bh.length||this.bhSeed!==seedKey){ this.initDisk(kind,count,voidR,innerR,outerR,c); this.bhSeed=seedKey; }
+    if(isBH) this.drawLensGlow(ctx,t,w,h);      // nền glow dày liên tục (per-pixel) — vẽ trước, hệ hạt đè lên làm texture
     const pal=BH_PALETTES[c.color]||BH_PALETTES.mono;
-    const voidCx=c.voidX/100*w, voidCy=c.voidY/100*h;
+    const voidCx=(c.voidX??50)/100*w, voidCy=(c.voidY??50)/100*h;
     const tR=c.tilt*Math.PI/180, sR=c.sideway*Math.PI/180;
     const cT=Math.cos(tR), sT=Math.sin(tR), cS=Math.cos(sR), sS=Math.sin(sR);
     const sizePx=0.5+(clamp(c.size,1,50)-1)*(4/49);
     const flare=this.bhFlare, mod=this.bhMod, k=dt*60;   // chuẩn hoá ~60fps
-    const orbit=c.orbitSpeed*(1+mod*0.8+flare*0.6), pull=Math.max(0,c.inflow)/2;
+    const orbit=c.orbitSpeed*(1+mod*0.8+flare*0.6);
+    const pull=isBH?Math.max(0,c.inflow)/2:0;
+    const lens=isBH?clamp(c.lensing??60,0,100)/100:0;    // gravitational lensing (Gargantua)
     const pts=this.bh, bg=[], fg=[];
-    // đuôi vệt tường minh (thay tích luỹ-fade → hết residue): nét liền dọc cung quỹ đạo (mượt, không rời hạt)
-    const arc=clamp(c.trail,0,200)/200*1.4;                   // độ dài cung đuôi (radian)
+    // đuôi vệt tường minh (nét liền dọc cung quỹ đạo — mượt, zero residue)
+    const arc=clamp(c.trail,0,200)/200*1.4;
     const N = arc<=0 ? 0 : Math.min(24, Math.max(2, Math.floor(9000/Math.max(1,pts.length))));
     const astep = N>0 ? arc/N : 0;
     // chiếu 1 điểm (angle,radius,height) → vị trí màn hình + z
@@ -1878,18 +1959,23 @@ const vp={
     const inb=o=>o.px>=-30&&o.px<=w+30&&o.py>=-30&&o.py<=h+30;
     for(let i=0;i<pts.length;i++){
       const p=pts[i];
-      const sf=Math.sqrt(voidR/Math.max(p.radius,10));
+      const sf=Math.sqrt(innerR/Math.max(p.radius,10));
       p.angle += orbit*sf*p.speedOffset*0.012*k;
       p.radius -= pull*sf*p.speedOffset*k;
       if(p.flare>0) p.flare=Math.max(0,p.flare-dt*2.2);
-      if(p.radius<voidR){                       // bị nuốt → hồi sinh ở rìa ngoài
+      if(isBH&&p.radius<voidR){                 // bị nuốt → hồi sinh ở rìa ngoài
         p.radius=voidR+(0.7+Math.random()*0.3)*(outerR-voidR);
         p.angle=Math.random()*Math.PI*2; p.height=(Math.random()-0.5)*16; continue;
       }
-      const col=pal[p.colorIdx%pal.length];
+      const frac=(p.radius-innerR)/Math.max(1,outerR-innerR)+p.tempJitter;  // gradient nhiệt: nóng gần lõi → nguội rìa
+      const col=lerpCol(pal[0], pal[pal.length-1], frac);
       const h0=proj(p.angle,p.radius,p.height);
       const depth=Math.max(0.35,1-((h0.z+outerR)/(2*outerR))*0.45);
-      const bright=Math.min(1, depth*(0.55+this.glow*0.55+flare*0.4)+p.flare*0.5);
+      let bright=Math.min(1, depth*(0.55+this.glow*0.55+flare*0.4)+p.flare*0.5);
+      if(isBH){                                   // Doppler beaming: bên đang tiến lại camera sáng hơn hẳn
+        const doppler=-Math.cos(p.angle)*cT;
+        bright=clamp(bright*(1+0.7*doppler), 0.1, 1);
+      }
       const size=Math.max(0.3,sizePx*h0.sc)*(1+p.flare*2);   // hạt phình ~3x khi nốt kêu
       const layer = h0.z>=0 ? bg : fg;                        // occlusion thô: cả đuôi theo lớp của đầu
       // đuôi = nét liền qua head + N điểm lùi ngược chiều quay (mượt nhờ lineCap round)
@@ -1900,6 +1986,24 @@ const vp={
       }
       // đầu (chấm sáng)
       if(inb(h0)) layer.push({px:h0.px,py:h0.py,size,z:h0.z,col,bright});
+      // ảnh vọng (lensed echo): hạt phía sau gần trục ngắm → "wall" dựng đứng ôm qua đỉnh/đáy quả cầu
+      // bán kính cong biến thiên theo frac (bán kính quỹ đạo gốc của hạt) → wall có BỀ DÀY thật,
+      // giống cách đĩa chính dày vì trải từ voidR đến outerR (không ép mọi hạt về 1 đường cong duy nhất)
+      if(isBH&&lens>0&&h0.z>=0){
+        const dx=h0.px-voidCx, dy=h0.py-voidCy, lensR2=voidR*2.4;
+        if(dx*dx+dy*dy<lensR2*lensR2){
+          const u=clamp(dx/lensR2,-1,1);
+          const ringR=voidR*(1.15+0.55*clamp(frac,0,1));
+          const ax=u*ringR;
+          const ayMag=Math.sqrt(Math.max(0, ringR*ringR-ax*ax));
+          const side=p.height>=0?-1:1;              // trên/dưới quyết định bởi chiều cao thật của hạt
+          const ex=voidCx+ax, ey=voidCy+side*(ayMag+1);
+          if(ex>=-30&&ex<=w+30&&ey>=-30&&ey<=h+30){
+            const eb=clamp(bright*lens*(0.45+0.65*(1-Math.abs(u)))+p.flare*0.3, 0, 1);
+            if(eb>0.02) fg.push({px:ex,py:ey,size:size*1.0,z:9999,col,bright:eb});
+          }
+        }
+      }
     }
     bg.sort((a,b)=>b.z-a.z); fg.sort((a,b)=>b.z-a.z);
     ctx.lineCap="round"; ctx.lineJoin="round";
@@ -1917,19 +2021,132 @@ const vp={
       }
     } };
     paint(bg);                                  // hạt phía sau
-    if(c.showCenter){                           // quả cầu chân trời sự kiện
-      const g=ctx.createRadialGradient(voidCx-voidR*0.25,voidCy-voidR*0.3,voidR*0.05,voidCx,voidCy,voidR);
-      g.addColorStop(0,'rgba(10,10,12,1)'); g.addColorStop(0.65,'rgba(0,0,0,1)');
-      g.addColorStop(0.92,'rgba(18,18,24,1)'); g.addColorStop(1,'rgba(18,18,24,0.9)');
+    if(isBH){
+      if(c.showCenter){
+        // chân trời sự kiện: đen tuyệt đối
+        const g=ctx.createRadialGradient(voidCx,voidCy,0,voidCx,voidCy,voidR);
+        g.addColorStop(0,'rgba(2,2,3,1)'); g.addColorStop(1,'rgba(0,0,0,1)');
+        ctx.fillStyle=g; ctx.beginPath(); ctx.arc(voidCx,voidCy,voidR,0,Math.PI*2); ctx.fill();
+        if(lens>0){                             // photon ring: gradient-stroke + lighter + shadowBlur
+          // (thay nét màu đặc cũ — phẳng, không glow thật) — kỹ thuật: strokeStyle là radial gradient
+          // nên NGAY TRONG bề dày nét đã có glow mềm, cộng lighter để cộng dồn sáng với lớp dưới,
+          // cộng shadowBlur làm bloom rẻ ngay tại chỗ (không phụ thuộc bloom pass toàn cảnh)
+          const ringR2=voidR*1.06, ringHalfW=2.2+flare*2.4;
+          const hotC=pal[0];
+          const rg2=ctx.createRadialGradient(voidCx,voidCy,Math.max(0,ringR2-ringHalfW),voidCx,voidCy,ringR2+ringHalfW);
+          rg2.addColorStop(0,'rgba(255,255,255,0)');
+          rg2.addColorStop(0.5,`rgba(255,250,240,${(lens*(0.55+flare*0.5)).toFixed(3)})`);
+          rg2.addColorStop(0.85,`rgba(${hotC[0]},${hotC[1]},${hotC[2]},${(lens*0.35).toFixed(3)})`);
+          rg2.addColorStop(1,`rgba(${hotC[0]},${hotC[1]},${hotC[2]},0)`);
+          ctx.save();
+          ctx.globalCompositeOperation="lighter";
+          ctx.strokeStyle=rg2;
+          ctx.lineWidth=ringHalfW*2;
+          ctx.shadowBlur=6+flare*8;
+          ctx.shadowColor=`rgba(${hotC[0]},${hotC[1]},${hotC[2]},0.8)`;
+          ctx.beginPath(); ctx.arc(voidCx,voidCy,ringR2,0,Math.PI*2); ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }else{                                      // quả cầu hành tinh có màu + band + hướng sáng
+      const P=PLANET_PALETTES[c.planetColor]||PLANET_PALETTES.sand;
+      const g=ctx.createRadialGradient(voidCx-voidR*0.35,voidCy-voidR*0.35,voidR*0.1,voidCx,voidCy,voidR);
+      g.addColorStop(0,`rgb(${P.hi})`); g.addColorStop(0.55,`rgb(${P.mid})`); g.addColorStop(1,`rgb(${P.lo})`);
       ctx.fillStyle=g; ctx.beginPath(); ctx.arc(voidCx,voidCy,voidR,0,Math.PI*2); ctx.fill();
-      const rg=ctx.createRadialGradient(voidCx,voidCy,voidR*0.86,voidCx,voidCy,voidR*1.04);
+      ctx.save();                               // band ngang song song mặt vành (xoay theo sideway)
+      ctx.translate(voidCx,voidCy); ctx.rotate(sR);
+      ctx.beginPath(); ctx.arc(0,0,voidR,0,Math.PI*2); ctx.clip();
+      ctx.fillStyle=`rgba(${P.lo},0.20)`;
+      for(const b of [-0.45,-0.05,0.38]) ctx.fillRect(-voidR, voidR*b-voidR*0.07, voidR*2, voidR*0.14);
+      ctx.restore();
+      const rg=ctx.createRadialGradient(voidCx,voidCy,voidR*0.86,voidCx,voidCy,voidR*1.08);
       rg.addColorStop(0,'rgba(255,255,255,0)');
-      rg.addColorStop(0.7,`rgba(185,195,225,${(0.05+flare*0.28).toFixed(3)})`);
-      rg.addColorStop(1,'rgba(185,195,225,0)');
-      ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(voidCx,voidCy,voidR*1.04,0,Math.PI*2); ctx.fill();
+      rg.addColorStop(0.7,`rgba(${P.hi},${(0.08+flare*0.3).toFixed(3)})`);
+      rg.addColorStop(1,`rgba(${P.hi},0)`);
+      ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(voidCx,voidCy,voidR*1.08,0,Math.PI*2); ctx.fill();
     }
     paint(fg);                                  // hạt phía trước
+    if(isBH) this.drawBloom(ctx,w,h);           // glow giả (bloom rẻ) — chỉ hố đen cho cảm giác rực sáng như ảnh thật
     if(this.bhFlare>0) this.bhFlare=Math.max(0,this.bhFlare-dt*2.5);
+  },
+  /* ---- glow lensing dày: buffer nhỏ + falloff giải tích theo pixel (Optimized Inverse-Mapping) ----
+     Không phải geodesic thật — xấp xỉ silhouette Gargantua (dải phẳng cắt ngang + quầng wrap dày quanh
+     cái bóng) bằng hàm liên tục, nên độ dày không bị giới hạn bởi mật độ hạt. Vẽ TRƯỚC hệ hạt (làm nền). */
+  drawLensGlow(ctx,t,w,h){
+    const c=this.bhCfg;
+    const lens=clamp(c.lensing??60,0,100)/100;
+    if(lens<=0) return;
+    const minR=Math.min(w,h)/2;
+    const voidR=Math.max(6, c.voidRadius/100*minR);
+    const outerR=voidR+clamp(c.outerRadius,0,100)/100*(minR-voidR);
+    const voidCx=(c.voidX??50)/100*w, voidCy=(c.voidY??50)/100*h;
+    const tR=c.tilt*Math.PI/180, sR=c.sideway*Math.PI/180;
+    const cT=Math.cos(tR), cS=Math.cos(sR), sS=Math.sin(sR);
+    const pal=BH_PALETTES[c.color]||BH_PALETTES.blackbody;
+    const flare=this.bhFlare;
+
+    const bufW=Math.max(60,Math.min(320,Math.round(w/2.5)));
+    const bufH=Math.max(60,Math.min(320,Math.round(h/2.5)));
+    if(!this.glowCv){ this.glowCv=document.createElement("canvas"); this.glowCtx=this.glowCv.getContext("2d"); }
+    if(this.glowCv.width!==bufW||this.glowCv.height!==bufH){ this.glowCv.width=bufW; this.glowCv.height=bufH; }
+    const gctx=this.glowCtx;
+    const img=gctx.createImageData(bufW,bufH);
+    const data=img.data;
+    const diskHalf=Math.max(2, voidR*(0.06+0.5*(1-cT)));
+    const ringPeak=voidR*1.35, ringW=voidR*0.55;
+    const outerEdge=outerR*1.05, outerFade=voidR*0.4;
+    const sx0=w/bufW, sy0=h/bufH;
+    for(let by=0;by<bufH;by++){
+      const sy=by*sy0, dy=sy-voidCy;
+      for(let bx=0;bx<bufW;bx++){
+        const sx=bx*sx0, dx=sx-voidCx;
+        const dist=Math.sqrt(dx*dx+dy*dy);
+        const rx=dx*cS+dy*sS, ry=-dx*sS+dy*cS;
+        let diskFall=1;
+        if(dist>outerEdge){ const v=(dist-outerEdge)/outerFade; diskFall=Math.exp(-v*v); }
+        const diskA=Math.exp(-(ry*ry)/(2*diskHalf*diskHalf))*diskFall;
+        const dr=dist-ringPeak;
+        const torusB=Math.exp(-(dr*dr)/(2*ringW*ringW));
+        let glow=Math.max(diskA, torusB*0.85);
+        if(glow<0.008) continue;                  // giữ transparent (ImageData khởi tạo sẵn = 0)
+        const doppler=clamp(rx/(voidR*1.3),-1,1)*(cT>=0?1:-1);
+        // turbulence: value-noise xoáy theo thời gian (khớp trục xoay đĩa) — bài học từ WebGL:
+        // falloff giải tích thuần mượt trông "phẳng/giả", cần texture khí xoáy mới ra chất "khí thật"
+        const nAng=Math.atan2(ry,rx), nRad=dist/voidR;
+        const turb=0.72+0.4*noise2(Math.cos(nAng)*nRad*2.6+t*0.35, Math.sin(nAng)*nRad*2.6-t*0.35);
+        glow=glow*(1+0.6*doppler)*(0.7+flare*0.8)*turb;
+        // soft-clip (Reinhard) thay vì clamp tuyến tính cứng — nén dần các giá trị cao thay vì để
+        // mọi thứ dồn cứng về alpha=1 đồng loạt (nguyên nhân "cháy trắng mất chi tiết" học từ WebGL)
+        glow=glow/(glow+0.5);
+        const tfrac=clamp((dist-voidR)/Math.max(1,outerR-voidR),0,1);
+        const col=lerpCol(pal[0],pal[pal.length-1],tfrac);
+        const idx=(by*bufW+bx)*4;
+        data[idx]=col[0]; data[idx+1]=col[1]; data[idx+2]=col[2];
+        data[idx+3]=Math.round(clamp(glow*lens*0.9,0,1)*255);
+      }
+    }
+    gctx.putImageData(img,0,0);
+    ctx.save();
+    ctx.globalCompositeOperation="lighter";
+    ctx.drawImage(this.glowCv,0,0,bufW,bufH,0,0,w,h);
+    ctx.restore();
+  },
+  /* ---- bloom giả: downscale + blur khung vừa vẽ rồi cộng sáng đè lên (rẻ, O(1) không phụ thuộc số hạt) ---- */
+  drawBloom(ctx,w,h){
+    if(!this.bloomCv){ this.bloomCv=document.createElement("canvas"); this.bloomCtx=this.bloomCv.getContext("2d"); }
+    const bw=Math.max(1,Math.round(ctx.canvas.width/3)), bh=Math.max(1,Math.round(ctx.canvas.height/3));
+    if(this.bloomCv.width!==bw||this.bloomCv.height!==bh){ this.bloomCv.width=bw; this.bloomCv.height=bh; }
+    const bctx=this.bloomCtx;
+    bctx.clearRect(0,0,bw,bh);
+    bctx.filter="blur(3px)";
+    bctx.drawImage(ctx.canvas,0,0,ctx.canvas.width,ctx.canvas.height,0,0,bw,bh);
+    bctx.filter="none";
+    ctx.save();
+    ctx.setTransform(1,0,0,1,0,0);               // vẽ đè theo pixel thật, không qua transform CSS-px hiện tại
+    ctx.globalCompositeOperation="lighter";
+    ctx.globalAlpha=0.5;
+    ctx.drawImage(this.bloomCv,0,0,bw,bh,0,0,ctx.canvas.width,ctx.canvas.height);
+    ctx.restore();
   }
 };
 
@@ -2205,7 +2422,7 @@ const PALETTE_GROUPS=[
   ["SOURCES",["scale","drift","lfo","activity"]],
   ["PROCESSORS",["assign","humanize","prob","echo","ringfilter","transpose","remap"]],
   ["SINK · AUDIO",["pluck","marimba","bell","bass","pad","sub","noise","drop","master"]],
-  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","particles","blackhole"]],
+  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","particles","blackhole","planet"]],
   ["OUTPUT",["audioout","visualout"]],
 ];
 const pal=document.getElementById("palette");
