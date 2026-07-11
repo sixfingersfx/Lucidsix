@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blackhole Particles — Canvas 2D</title>
+<style>
+  html,body{margin:0;height:100%;background:#0d1430;overflow:hidden}
+  #c{width:100vw;height:100vh;display:block}
+  #panel{position:fixed;top:14px;left:14px;width:288px;background:rgba(5,9,15,.93);
+    border:1px solid #14304a;border-radius:4px;font:11px/1.5 "Consolas","Menlo",monospace;
+    color:#cfe6ff;user-select:none;box-shadow:0 4px 18px rgba(0,0,0,.6)}
+  #panel header{background:#0a1826;padding:4px 8px;cursor:pointer;color:#9fd0ff;border-radius:4px 4px 0 0}
+  .row{display:flex;align-items:center;gap:7px;padding:3px 7px;border-top:1px solid #0c1b2a}
+  .row label{flex:0 0 122px;order:2;white-space:nowrap;overflow:hidden;color:#bcd8f0}
+  .slider{order:1;flex:1;position:relative;height:16px;background:#0d2236;border-radius:2px;cursor:ew-resize;overflow:hidden}
+  .fill{position:absolute;left:0;top:0;bottom:0;background:#3d85c6;border-radius:2px}
+  .val{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#eaf5ff;pointer-events:none;font-size:10.5px}
+  #prog{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:#9fd0ff;font:13px "Consolas",monospace;text-align:center}
+  #prog .bar{width:240px;height:4px;background:#0d2236;border-radius:2px;margin-top:10px;overflow:hidden}
+  #prog .bar i{display:block;height:100%;width:0;background:#3d85c6}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="panel"><header id="phead">&#9660; Debug</header><div id="rows"></div></div>
+<div id="prog">Đang bẻ cong ánh sáng (geodesic ray tracing)…<div class="bar"><i id="pbar"></i></div></div>
+
+<script>
+'use strict';
+/* ============================================================
+   BLACKHOLE PARTICLES — Canvas 2D + gravitational lensing thật
+
+   Cấu trúc vật lý (đơn vị: bán kính Schwarzschild = 1):
+     • Quả cầu đen  = Event Horizon (r = 1)
+     • Vòng siêu sáng = Photon Sphere (ảnh trên màn hình = rìa
+       "bóng" tại thông số va chạm b ≈ 27/2 ≈ 2.6)
+     • Đĩa phẳng nằm ngang y = 0 (Accretion Disk, r ∈ [R_IN, R_OUT])
+
+   Bẻ cong ánh sáng:
+     Precompute 1 lần — bắn tia từ camera, tích phân geodesic
+       d(dir)/dt = -1.5·h²·pos/r⁵   (Schwarzschild null geodesic)
+     Mỗi lần tia cắt mặt đĩa tại (r, φ) — ghi ngược vào bảng:
+       MAP[bậc ảnh][r][φ] = vị trí pixel trên màn hình
+     (bậc 0 = ảnh chính, bậc 1 = ảnh phụ vòng qua sau hố)
+
+   Runtime — mỗi frame:
+     hạt chuyển động Kepler: φ += ω(r)·dt, ω = r^(-3/2)
+     vị trí vẽ = MAP[r][φ]  — mọi quỹ đạo tự động cong theo
+     không-thời gian; hạt sau hố "trèo" lên vòm phía trên.
+     Trail = canvas riêng, fade dần mỗi frame.
+   ============================================================ */
+
+// ---------- Tham số ----------
+// R18.5: R_IN kéo gần chân trời hơn (2.8->2.1) để giảm khoảng trống xám giữa photon ring
+// và mép trong đĩa hạt (2.8 gần ISCO=3 lý thuyết nhưng đây là dựng hình nghệ thuật, không
+// cần bám ISCO tuyệt đối).
+const R_IN=2.1, R_OUT=15.0;
+// R18.1/R19.2: camera "front" hơn kiểu Interstellar — giảm góc nhìn từ trên xuống dần
+// (ELEV 26->12->7°) và giảm mạnh độ xoay chéo khung hình (ROLL -18->-6°), gần với bố cục
+// ảnh Gargantua gốc (gần ngang tầm đĩa hơn nữa). [Mốc R19 — chưa có multi-preset của R20.3]
+const DIST=20, ELEV=7*Math.PI/180, ROLL=-6*Math.PI/180;
+const CAM=[0, DIST*Math.sin(ELEV), -DIST*Math.cos(ELEV)];
+const TAN_HALF_V=0.55;
+// R18.4: STEPS giảm 480->320 (khớp số bước đã hiệu chỉnh ở thử nghiệm WebGL trước đó trong
+// phiên này) — giảm chi phí precompute mà không đổi đáng kể độ chính xác bẻ cong.
+const STEPS=320;
+const ORDERS=2;
+const SPIN=1;
+
+const P={ speed:1.0, persist:0.955, particles:1400, glow:1.0, lensing:1 };
+
+// ---------- Canvas nội bộ cố định + canvas màn hình ----------
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+function fit(){cv.width=innerWidth;cv.height=innerHeight;}
+fit();addEventListener('resize',fit);
+
+// R19.1b: giảm buffer nội bộ 760->560 — kéo theo tổng số tia bắn giảm bậc 2 (~1.8x nhẹ hơn)
+// cho lần trace đầu tiên/cache-miss, đổi lấy chi tiết buffer thấp hơn chút (không đáng kể vì
+// toàn bộ được phóng to + có blur/glow phủ lên, không cần độ sắc nét pixel cao).
+const IH=560, IW=Math.round(IH*(innerWidth/innerHeight)/2)*2 || 900;
+const ASPECT=IW/IH;
+function layer(){const c=document.createElement('canvas');c.width=IW;c.height=IH;return c;}
+const bgC=layer(), sphereC=layer(), trailC=layer(), compC=layer();
+const bg=bgC.getContext('2d'), sph=sphereC.getContext('2d'),
+      trl=trailC.getContext('2d'), cmp=compC.getContext('2d');
+
+// ---------- Toán ----------
+function norm(v){const l=Math.hypot(v[0],v[1],v[2]);return[v[0]/l,v[1]/l,v[2]/l];}
+function cross(a,b){return[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+const fwd=norm([-CAM[0],-CAM[1],-CAM[2]]);
+let rightV=norm(cross(fwd,[0,1,0])), upV=cross(rightV,fwd);
+{ // camera roll -> đĩa nghiêng chéo như ref
+  const c=Math.cos(ROLL),s=Math.sin(ROLL);
+  const r2=[rightV[0]*c+upV[0]*s,rightV[1]*c+upV[1]*s,rightV[2]*c+upV[2]*s];
+  const u2=[-rightV[0]*s+upV[0]*c,-rightV[1]*s+upV[1]*c,-rightV[2]*s+upV[2]*c];
+  rightV=r2;upV=u2;
+}
+let seed=99;function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
+const TWO_PI=Math.PI*2;
+
+// ---------- Bảng lensing ----------
+const NR=110, NP=420;
+const gSumX=[],gSumY=[],gSumSq=[],gCnt=[],mapX=[],mapY=[],mapOK=[];
+for(let o=0;o<ORDERS;o++){
+  gSumX.push(new Float64Array(NR*NP));gSumY.push(new Float64Array(NR*NP));gSumSq.push(new Float64Array(NR*NP));gCnt.push(new Uint16Array(NR*NP));
+  mapX.push(new Float32Array(NR*NP));mapY.push(new Float32Array(NR*NP));mapOK.push(new Uint8Array(NR*NP));
+}
+let shadowR2=0;
+// R17.2b (tinh chỉnh lại ở R18.4): tăng mật độ lưới bắn tia so với bản gốc (1.05x) để giảm
+// phụ thuộc nội suy góc — nhưng 2x đo được quá chậm (~12s precompute) trong khi R17.4
+// (variance-gate) + R17.3b (maxGap chặt) đã tự giảm phần lớn nhu cầu mật độ thô; lùi về 1.4x
+// (~1.8x tổng tia so với gốc, thay vì ~3.6x) làm điểm cân bằng tốc độ/chất lượng.
+const TW=Math.round(IW*1.4), TH=Math.round(IH*1.4);
+
+// R17.2: bucket bán kính KHÔNG tuyến tính — dồn mật độ về gần R_IN (photon sphere)
+// nơi độ phóng đại lensing biến thiên rất mạnh, cần nhiều bucket hơn để tránh lỗ hổng.
+// rToIr/irToR phải nghịch đảo chính xác của nhau (dùng chung ở cả trace() lẫn sampleMap()).
+const R_WARP=0.7; // <1 = nén dải gần R_IN; đo thực tế cho thấy lỗ hổng chủ yếu ở dải NGOÀI
+                   // (photon sphere đo được 0% lỗ hổng ngay cả trước khi warp) nên không nén quá tay,
+                   // nhường bucket lại cho dải ngoài — kết hợp lưới bắn tia dày hơn (R17.2b) là chính.
+function rToFrac(r){ return Math.pow((r-R_IN)/(R_OUT-R_IN), R_WARP); }
+function fracToR(fr){ return R_IN+Math.pow(fr, 1/R_WARP)*(R_OUT-R_IN); }
+
+function trace(px,py){
+  const u=(px+0.5)/TW*2-1, v=1-(py+0.5)/TH*2;
+  let dx=fwd[0]+rightV[0]*u*TAN_HALF_V*ASPECT+upV[0]*v*TAN_HALF_V;
+  let dy=fwd[1]+rightV[1]*u*TAN_HALF_V*ASPECT+upV[1]*v*TAN_HALF_V;
+  let dz=fwd[2]+rightV[2]*u*TAN_HALF_V*ASPECT+upV[2]*v*TAN_HALF_V;
+  const l=Math.hypot(dx,dy,dz);dx/=l;dy/=l;dz/=l;
+  let x=CAM[0],y=CAM[1],z=CAM[2];
+  const hx=y*dz-z*dy,hy=z*dx-x*dz,hz=x*dy-y*dx;
+  const H2=hx*hx+hy*hy+hz*hz;
+  const sx=(u*0.5+0.5)*IW, sy=(0.5-v*0.5)*IH;
+  let n=0;
+  for(let s=0;s<STEPS;s++){
+    const r2=x*x+y*y+z*z, r=Math.sqrt(r2);
+    if(r<1.02){ // rơi vào chân trời sự kiện -> đo bán kính bóng
+      if(n===0){const ax=sx-IW/2,ay=sy-IH/2;const q=ax*ax+ay*ay;if(q>shadowR2)shadowR2=q;}
+      return;
+    }
+    if(r>36&&(x*dx+y*dy+z*dz)>0)return;
+    const dt=0.03+0.013*r;
+    const f=-1.5*H2/(r2*r2*r);
+    dx+=f*x*dt;dy+=f*y*dt;dz+=f*z*dt;
+    const y0=y;
+    x+=dx*dt;y+=dy*dt;z+=dz*dt;
+    if(y0*y<0&&n<ORDERS){
+      const tC=y0/(y0-y);
+      const cx=x-dx*dt*(1-tC), cz=z-dz*dt*(1-tC);
+      const rr=Math.hypot(cx,cz);
+      if(rr>R_IN&&rr<R_OUT){
+        const phi=Math.atan2(cz,cx);
+        const ir=Math.min(NR-1,Math.max(0,Math.round(rToFrac(rr)*(NR-1))));
+        const ip=((Math.round(phi/TWO_PI*NP)%NP)+NP)%NP;
+        const gi=ir*NP+ip;
+        gSumX[n][gi]+=sx;gSumY[n][gi]+=sy;gSumSq[n][gi]+=sx*sx+sy*sy;gCnt[n][gi]++;
+        n++;
+      }
+    }
+  }
+}
+
+// R17.4: ngưỡng độ lệch chuẩn trong 1 bucket — bucket có nhiều tia trúng nhưng lại
+// đến từ các "họ tia" khác hẳn nhau (vd 1 tia gần-thẳng + 1 tia uốn cong sát photon
+// sphere) sẽ có phương sai vị trí màn hình rất lớn; trung bình cộng chúng lại ra một
+// vị trí "ma" (không phải ảnh thật của bất kỳ tia nào) — chính là nguồn gốc các chấm
+// tán loạn/dây rối bên trong bóng đen thấy được ở ảnh chẩn đoán map. Bucket như vậy
+// bị coi là "không đủ tin cậy" (loại khỏi mapOK ở bước gom, để nội suy góc lấp lại
+// bằng dữ liệu 2 bên sạch hơn) thay vì hiển thị thẳng vị trí trung bình sai lệch.
+const VAR_THRESH = 26; // px (toạ độ buffer IW/IH) — tune bằng mắt qua ảnh chẩn đoán map
+const GAP_FRAC = 0.035; // tách hằng số riêng để đưa vào cache-key (R19.1a), tránh lệch ngầm
+function finalizeMaps(){
+  for(let o=0;o<ORDERS;o++){
+    // R17.3b: maxGap CŨ (12%/7% ~ 30-50 bucket ~25-43°) đủ rộng để nội suy thẳng-tuyến-tính
+    // BẮC CẦU qua vùng ảnh gián đoạn thật (không chỉ lỗ hổng do thiếu mẫu) — tạo vệt thẳng giả
+    // (nhiều hạt cùng quét qua 1 dải góc bị nội suy sai -> loạt vệt thẳng "dạng lưới" thấy rõ ở
+    // nền ảnh). Siết mạnh maxGap để CHỈ lấp lỗ hổng nhỏ cục bộ (nội suy còn đáng tin), lỗ hổng
+    // lớn hơn thì để trống thật (hạt ẩn frame đó) thay vì vẽ sai vị trí.
+    const minFilled = o===0 ? 8 : 4;
+    const gapFrac = GAP_FRAC;
+    for(let ir=0;ir<NR;ir++){
+      const filled=[];
+      for(let ip=0;ip<NP;ip++){
+        const gi=ir*NP+ip;
+        const cnt=gCnt[o][gi];
+        if(cnt>0){
+          const mx=gSumX[o][gi]/cnt, my=gSumY[o][gi]/cnt;
+          const variance = gSumSq[o][gi]/cnt - (mx*mx+my*my);
+          const sd = Math.sqrt(Math.max(0,variance));
+          if(cnt>=3 && sd>VAR_THRESH) continue; // bucket "ma" -> bỏ, để nội suy góc lấp lại
+          mapX[o][gi]=mx;mapY[o][gi]=my;mapOK[o][gi]=1;filled.push(ip);
+        }
+      }
+      if(filled.length<minFilled)continue;
+      const maxGap=Math.round(NP*gapFrac); // không nối suy qua lỗ hổng quá lớn
+      for(let k=0;k<filled.length;k++){
+        const a=filled[k],b=filled[(k+1)%filled.length];
+        const gap=(b-a+NP)%NP;
+        if(gap<=1||gap>maxGap)continue;
+        const ga=ir*NP+a,gb=ir*NP+b;
+        for(let s=1;s<gap;s++){
+          const ip=(a+s)%NP,t=s/gap,gi=ir*NP+ip;
+          mapX[o][gi]=mapX[o][ga]+(mapX[o][gb]-mapX[o][ga])*t;
+          mapY[o][gi]=mapY[o][ga]+(mapY[o][gb]-mapY[o][ga])*t;
+          mapOK[o][gi]=1;
+        }
+      }
+    }
+  }
+}
+
+const _p=[0,0];
+// R17.1: fallback theo bậc thay vì all-or-nothing — nếu thiếu 1-2/4 ô lân cận vẫn nội suy
+// bằng các ô còn OK (loại ô hỏng khỏi trọng số) thay vì trả false (biến mất hẳn).
+// Chỉ khi CẢ 4 ô đều thiếu mới coi là "không có dữ liệu" ở đó.
+function sampleMap(o,r,phi){
+  const fr=rToFrac(r)*(NR-1);
+  let ir=Math.floor(fr);if(ir<0)ir=0;if(ir>NR-2)ir=NR-2;
+  const tr=fr-ir;
+  let fp=((phi/TWO_PI*NP)%NP+NP)%NP;
+  const ip=Math.floor(fp)%NP,tp=fp-Math.floor(fp),ip1=(ip+1)%NP;
+  const i00=ir*NP+ip,i01=ir*NP+ip1,i10=(ir+1)*NP+ip,i11=(ir+1)*NP+ip1;
+  const OK=mapOK[o], X=mapX[o], Y=mapY[o];
+  const w00=OK[i00]?(1-tp)*(1-tr):0, w01=OK[i01]?tp*(1-tr):0,
+        w10=OK[i10]?(1-tp)*tr:0,     w11=OK[i11]?tp*tr:0;
+  const wsum=w00+w01+w10+w11;
+  if(wsum<=0)return false; // cả 4 ô đều thiếu -> thật sự không có dữ liệu
+  _p[0]=(X[i00]*w00+X[i01]*w01+X[i10]*w10+X[i11]*w11)/wsum;
+  _p[1]=(Y[i00]*w00+Y[i01]*w01+Y[i10]*w10+Y[i11]*w11)/wsum;
+  return true;
+}
+// Chiếu thẳng không lensing (để so sánh khi tắt toggle)
+function sampleFlat(r,phi){
+  const px=r*Math.cos(phi), pz=r*Math.sin(phi);
+  const vx=px-CAM[0],vy=-CAM[1],vz=pz-CAM[2];
+  const zc=vx*fwd[0]+vy*fwd[1]+vz*fwd[2];
+  if(zc<0.5)return false;
+  const xc=vx*rightV[0]+vy*rightV[1]+vz*rightV[2];
+  const yc=vx*upV[0]+vy*upV[1]+vz*upV[2];
+  const u=xc/(zc*TAN_HALF_V*ASPECT), v=yc/(zc*TAN_HALF_V);
+  _p[0]=(u*0.5+0.5)*IW;_p[1]=(0.5-v*0.5)*IH;
+  return true;
+}
+
+// ---------- R19.1a: cache bảng lensing vào localStorage (camera cố định -> chỉ cần trace
+// 1 lần/máy, các lần mở sau load thẳng trong vài chục ms). Key gồm mọi hằng số ảnh hưởng
+// tới bảng — đổi bất kỳ hằng số nào ở trên (khi tinh chỉnh tiếp) sẽ tự đổi key -> tự trace
+// lại, không cần xoá cache thủ công. ----------
+const CACHE_VER='v1';
+const CACHE_KEY='bhlens_'+CACHE_VER+'_'+[R_IN,R_OUT,DIST,ELEV,ROLL,TAN_HALF_V,STEPS,ORDERS,SPIN,IW,IH,TW,TH,NR,NP,R_WARP,VAR_THRESH,GAP_FRAC].join(',');
+function bufToB64(buf){
+  const bytes=new Uint8Array(buf); let bin=''; const CH=0x8000;
+  for(let i=0;i<bytes.length;i+=CH) bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+CH));
+  return btoa(bin);
+}
+function b64ToBuf(b64){
+  const bin=atob(b64), bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return bytes.buffer;
+}
+function saveCache(){
+  try{
+    const payload={shadowR, mapX:mapX.map(a=>bufToB64(a.buffer)), mapY:mapY.map(a=>bufToB64(a.buffer)), mapOK:mapOK.map(a=>bufToB64(a.buffer))};
+    localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+  }catch(e){ /* quota/khác trình duyệt chặn -> bỏ qua, không ảnh hưởng chức năng chính */ }
+}
+function tryLoadCache(){
+  try{
+    const raw=localStorage.getItem(CACHE_KEY);
+    if(!raw) return false;
+    const payload=JSON.parse(raw);
+    for(let o=0;o<ORDERS;o++){
+      mapX[o]=new Float32Array(b64ToBuf(payload.mapX[o]));
+      mapY[o]=new Float32Array(b64ToBuf(payload.mapY[o]));
+      mapOK[o]=new Uint8Array(b64ToBuf(payload.mapOK[o]));
+    }
+    shadowR=payload.shadowR;
+    return true;
+  }catch(e){ return false; }
+}
+
+// ---------- Precompute theo chunk ----------
+const progEl=document.getElementById('prog'),pbar=document.getElementById('pbar');
+let rowCur=0, shadowR=0;
+function finishSetup(){
+  buildBackground();
+  buildSphere();
+  spawnParticles();
+  progEl.style.display='none';
+  requestAnimationFrame(loop);
+}
+function chunk(){
+  const t0=performance.now();
+  while(rowCur<TH&&performance.now()-t0<14){
+    for(let x=0;x<TW;x++)trace(x,rowCur);
+    rowCur++;
+  }
+  pbar.style.width=(rowCur/TH*100).toFixed(1)+'%';
+  if(rowCur<TH){requestAnimationFrame(chunk);return;}
+  shadowR=Math.sqrt(shadowR2);
+  finalizeMaps();
+  saveCache();
+  finishSetup();
+}
+// dùng rAF cho cả 2 nhánh (không gọi finishSetup() đồng bộ ngay tại đây) — script vẫn còn
+// khai báo `let parts=[]` ở phía dưới, gọi ngay sẽ dính temporal-dead-zone ReferenceError.
+if(tryLoadCache()) requestAnimationFrame(finishSetup);
+else requestAnimationFrame(chunk);
+
+// ---------- Lớp nền: gradient navy + sao + dải sương theo đĩa ----------
+function buildBackground(){
+  const g=bg.createLinearGradient(0,0,IW*0.3,IH);
+  g.addColorStop(0,'#1c2950');g.addColorStop(0.55,'#141f40');g.addColorStop(1,'#0e1730');
+  bg.fillStyle=g;bg.fillRect(0,0,IW,IH);
+  // sao
+  for(let k=0;k<240;k++){
+    const x=rnd()*IW,y=rnd()*IH,b=0.25+Math.pow(rnd(),3)*0.75,s=rnd()<0.12?2:1;
+    bg.fillStyle='rgba(235,240,255,'+b.toFixed(2)+')';
+    bg.fillRect(x,y,s,s);
+  }
+  // sương mù dọc mặt đĩa (splat theo bảng lensing -> sương cũng bị bẻ cong)
+  bg.globalCompositeOperation='lighter';
+  for(let k=0;k<2600;k++){
+    const r=R_IN+Math.pow(rnd(),1.6)*(R_OUT-R_IN);
+    const phi=rnd()*TWO_PI;
+    if(!sampleMap(0,r,phi))continue;
+    const t=(r-R_IN)/(R_OUT-R_IN);
+    const rad=8+14*t;
+    const gr=bg.createRadialGradient(_p[0],_p[1],0,_p[0],_p[1],rad);
+    const a=0.018*(1-t*0.45);
+    const col=t<0.3?'255,250,240':'255,'+Math.round(215-70*t)+','+Math.round(190-110*t);
+    gr.addColorStop(0,'rgba('+col+','+a.toFixed(3)+')');
+    gr.addColorStop(1,'rgba('+col+',0)');
+    bg.fillStyle=gr;
+    bg.fillRect(_p[0]-rad,_p[1]-rad,rad*2,rad*2);
+  }
+  bg.globalCompositeOperation='source-over';
+}
+
+// ---------- Lớp cầu đen + vòng photon ----------
+function buildSphere(){
+  const cx=IW/2,cy=IH/2;
+  sph.clearRect(0,0,IW,IH);
+  // hào quang sau — R18.5: nới rộng + đậm hơn ở dải giữa để lấp mềm khoảng trống giữa
+  // photon ring và mép trong đĩa hạt (trước đó dải giữa tắt quá nhanh, để lộ "khoảng xám trơ").
+  let gr=sph.createRadialGradient(cx,cy,shadowR*0.5,cx,cy,shadowR*3.0);
+  gr.addColorStop(0,'rgba(255,252,245,'+(0.5*P.glow)+')');
+  gr.addColorStop(0.28,'rgba(255,244,226,'+(0.24*P.glow)+')');
+  gr.addColorStop(0.55,'rgba(255,236,212,'+(0.10*P.glow)+')');
+  gr.addColorStop(1,'rgba(255,235,210,0)');
+  sph.fillStyle=gr;sph.fillRect(0,0,IW,IH);
+  // vòng photon: siêu sáng, lõi mảnh + glow
+  sph.save();
+  sph.shadowColor='rgba(255,250,240,0.95)';
+  for(const [w,blur,al] of [[7,26,0.55],[4,14,0.8],[1.6,5,1.0]]){
+    sph.shadowBlur=blur*P.glow;
+    sph.strokeStyle='rgba(255,255,255,'+al+')';
+    sph.lineWidth=w;
+    sph.beginPath();sph.arc(cx,cy,shadowR*1.02,0,TWO_PI);sph.stroke();
+  }
+  sph.restore();
+  // Event Horizon: đĩa đen tuyệt đối, rim mờ phía dưới (phản chiếu đĩa)
+  gr=sph.createRadialGradient(cx,cy+shadowR*0.25,shadowR*0.4,cx,cy,shadowR*0.99);
+  gr.addColorStop(0,'#000');gr.addColorStop(0.82,'#000');
+  gr.addColorStop(0.97,'#181614');gr.addColorStop(1,'#2a2624');
+  sph.fillStyle=gr;
+  sph.beginPath();sph.arc(cx,cy,shadowR*0.99,0,TWO_PI);sph.fill();
+}
+
+// ---------- Hạt ----------
+// R18.2: mỗi hạt trôi dần vào trong (accretion thật) thay vì quay mãi ở đúng 1 bán kính —
+// respawn ở rìa ngoài khi rơi gần R_IN, tạo cảm giác vật chất "đi ra đi vào" liên tục.
+let parts=[];
+function newRadius(){ return R_IN+Math.pow(rnd(),1.7)*(R_OUT-R_IN); }
+function initParticle(p,r){
+  const t=(r-R_IN)/(R_OUT-R_IN);
+  const hot=t<0.18;
+  p.r=r; p.phi=rnd()*TWO_PI;
+  p.om=SPIN*Math.pow(r,-1.5)*2.2;
+  p.hot=hot;
+  p.cg=hot?255:Math.round(200-60*t);
+  p.cb=hot?250:Math.round(150-80*t);
+  // chu kỳ đi hết từ R_OUT vào R_IN kéo dài hàng chục giây (không phá vỡ cảm giác quỹ đạo ổn định)
+  p.inSpeed=(0.012+rnd()*0.03)*(R_OUT-R_IN)/12;
+  p.spawnT=0; // dùng để fade-in nhẹ, tránh "pop" đột ngột khi respawn
+}
+function spawnParticles(){
+  parts=[];
+  const n=Math.round(P.particles);
+  for(let k=0;k<n;k++){
+    const p={sz:rnd()<0.05?3:(rnd()<0.4?2:1.4), tw:rnd()*TWO_PI, tws:0.5+rnd()*2};
+    initParticle(p,newRadius());
+    p.spawnT=1; // hạt seed ban đầu hiện luôn, không fade-in
+    parts.push(p);
+  }
+}
+
+// ---------- Vòng lặp ----------
+let lastT=0, residueFrame=0;
+function loop(ts){
+  if(!lastT)lastT=ts;
+  let dt=(ts-lastT)/1000;lastT=ts;
+  if(dt>0.1)dt=0.1;
+  dt*=P.speed;
+
+  // fade trail (persist cao -> đuôi dài)
+  trl.globalCompositeOperation='destination-out';
+  trl.fillStyle='rgba(0,0,0,'+(1-P.persist).toFixed(3)+')';
+  trl.fillRect(0,0,IW,IH);
+  trl.globalCompositeOperation='lighter';
+
+  const useLens=P.lensing>=0.5;
+  for(const p of parts){
+    p.phi+=p.om*dt;
+    // R18.2: trôi dần vào trong, nhanh hơn khi gần chân trời (giống inflow của node BLACKHOLE hạt)
+    p.r-=p.inSpeed*Math.pow(R_IN/p.r,1.5)*dt;
+    if(p.r<R_IN+0.05) initParticle(p,R_OUT-rnd()*1.5); // respawn ở rìa ngoài
+    if(p.spawnT<1) p.spawnT=Math.min(1,p.spawnT+dt*2.5); // fade-in ~0.4s, tránh "pop"
+    p.tw+=p.tws*dt;
+    const twk=(0.75+0.25*Math.sin(p.tw))*p.spawnT;
+    const okP = useLens? sampleMap(0,p.r,p.phi) : sampleFlat(p.r,p.phi);
+    if(okP){
+      // R20.2: làm mỏng vòng hạt phía DƯỚI quả cầu đen (chuyển tiếp mượt, không ngưỡng cứng)
+      // để dồn "ngân sách thị giác" cho vòng trên + dải chính — kỹ thuật này không lưu
+      // trên/dưới theo world-space (đĩa phẳng tuyệt đối) nên chỉ có thể xử lý hậu kỳ theo
+      // toạ độ MÀN HÌNH sau khi đã tra bảng lensing.
+      const belowT=Math.min(1,Math.max(0,(_p[1]-(IH/2+shadowR*0.15))/(shadowR*1.2)));
+      const thin=1-belowT*0.55;
+      trl.fillStyle=p.hot
+        ?'rgba(255,255,252,'+(0.9*twk*thin).toFixed(2)+')'
+        :'rgba(255,'+p.cg+','+p.cb+','+(0.8*twk*thin).toFixed(2)+')';
+      const szT=p.sz*thin;
+      trl.fillRect(_p[0]-szT/2,_p[1]-szT/2,szT,szT);
+    }
+    if(useLens && sampleMap(1,p.r,p.phi)){ // ảnh phụ vòng qua sau hố
+      trl.fillStyle='rgba(255,252,246,'+(0.3*twk).toFixed(2)+')';
+      trl.fillRect(_p[0]-0.7,_p[1]-0.7,1.4,1.4);
+    }
+  }
+
+  // R17.5: khoét sạch mọi pixel trail rơi vào trong bóng đen (phòng vệ thêm cho
+  // R17.4 — dù đã lọc bucket "ma", 1 hạt lệch vài px vẫn có thể lấn viền chân trời).
+  // Không có gì được phép hiện phía trong event horizon.
+  trl.globalCompositeOperation='destination-out';
+  trl.fillStyle='#fff';
+  trl.beginPath();trl.arc(IW/2,IH/2,shadowR*0.99,0,TWO_PI);trl.fill();
+  trl.globalCompositeOperation='lighter';
+
+  // R18.3: dọn cứng dư lượng gần-vô-hình định kỳ — fade destination-out alpha thấp không
+  // bao giờ đưa alpha về 0 tuyệt đối (làm tròn 8-bit, cùng gốc bệnh với bug Round 3 ở hệ
+  // hạt cũ) -> đọng vệt xám mờ theo thời gian. Chỉ động vào pixel alpha<6 (gần như vô hình)
+  // nên không gây giật hình nhận ra được; chạy mỗi ~20 frame để rẻ.
+  residueFrame=(residueFrame+1)%20;
+  if(residueFrame===0){
+    const id=trl.getImageData(0,0,IW,IH), d=id.data;
+    let changed=false;
+    for(let i=3;i<d.length;i+=4){ if(d[i]>0&&d[i]<6){ d[i]=0; changed=true; } }
+    if(changed) trl.putImageData(id,0,0);
+  }
+
+  // composite
+  cmp.globalCompositeOperation='source-over';
+  cmp.drawImage(bgC,0,0);
+  cmp.drawImage(sphereC,0,0);
+  cmp.drawImage(trailC,0,0);
+  ctx.imageSmoothingEnabled=true;
+  ctx.drawImage(compC,0,0,cv.width,cv.height);
+  requestAnimationFrame(loop);
+}
+
+// ---------- Panel ----------
+const rows=document.getElementById('rows');
+function addSlider(label,key,min,max,fmt,onchg){
+  const row=document.createElement('div');row.className='row';
+  row.innerHTML='<div class="slider"><div class="fill"></div><div class="val"></div></div><label>'+label+'</label>';
+  rows.appendChild(row);
+  const sl=row.querySelector('.slider'),fill=row.querySelector('.fill'),val=row.querySelector('.val');
+  function paint(){fill.style.width=((P[key]-min)/(max-min)*100)+'%';val.textContent=fmt(P[key]);}
+  function setX(e){
+    const r=sl.getBoundingClientRect();
+    let t=(e.clientX-r.left)/r.width;t=Math.max(0,Math.min(1,t));
+    P[key]=min+t*(max-min);
+    if(onchg)onchg();paint();
+  }
+  let drag=false;
+  sl.addEventListener('pointerdown',e=>{drag=true;sl.setPointerCapture(e.pointerId);setX(e);});
+  sl.addEventListener('pointermove',e=>{if(drag)setX(e);});
+  sl.addEventListener('pointerup',()=>drag=false);
+  paint();
+}
+addSlider('Speed','speed',0,4,v=>v.toFixed(2));
+addSlider('Trail Persist','persist',0.85,0.99,v=>v.toFixed(3));
+addSlider('Particles','particles',200,4000,v=>String(Math.round(v)),()=>spawnParticles());
+addSlider('Ring Glow','glow',0,2,v=>v.toFixed(2),()=>{if(shadowR)buildSphere();});
+addSlider('Lensing Enable','lensing',0,1,v=>(v>=0.5?1:0).toFixed(3),()=>{trl.clearRect(0,0,IW,IH);});
+
+document.getElementById('phead').addEventListener('click',()=>{
+  const vis=rows.style.display!=='none';
+  rows.style.display=vis?'none':'';
+  document.getElementById('phead').innerHTML=(vis?'&#9654;':'&#9660;')+' Debug';
+});
+</script>
+</body>
+</html>

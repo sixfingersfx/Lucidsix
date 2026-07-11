@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Black Hole — WebGL Experiment</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:ui-monospace,Menlo,monospace;}
+  canvas{display:block;width:100vw;height:100vh;}
+  #ui{position:fixed;top:10px;left:10px;background:rgba(10,12,20,.72);border:1px solid rgba(255,255,255,.12);
+      border-radius:8px;padding:10px 12px;color:#cfe0ff;font-size:12px;min-width:200px;backdrop-filter:blur(6px);}
+  #ui h1{font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin:0 0 8px;}
+  #ui label{display:flex;justify-content:space-between;gap:8px;margin:6px 0;align-items:center;}
+  #ui input[type=range]{width:110px;}
+  #ui button{width:100%;margin-top:8px;background:#2a3350;color:#cfe0ff;border:1px solid rgba(255,255,255,.15);
+      border-radius:6px;padding:6px;cursor:pointer;font-family:inherit;font-size:11px;}
+  #ui button:hover{background:#37436a;}
+  #fps{position:fixed;top:10px;right:10px;color:#7fe0a0;font-size:11px;background:rgba(10,12,20,.6);padding:4px 8px;border-radius:6px;}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="ui">
+  <h1>WebGL Black Hole — Experiment (port thật rossning92)</h1>
+  <label>Cam Dist <input id="camDist" type="range" min="18" max="42" value="22"></label>
+  <label>Cam Elev <input id="camElev" type="range" min="0" max="18" value="6"></label>
+  <label>Bloom Strength <input id="bloomStr" type="range" min="0" max="200" value="40"></label>
+  <label>Gamma <input id="gamma" type="range" min="50" max="350" value="220"></label>
+  <button id="pulse">Simulate Note Hit (flare)</button>
+</div>
+<div id="fps">-- fps</div>
+<script>
+"use strict";
+// ================= WebGL setup (single file, no libs, works via file://) =================
+const cv = document.getElementById("cv");
+function resize(){
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  cv.width = Math.round(innerWidth*dpr);
+  cv.height = Math.round(innerHeight*dpr);
+}
+resize(); addEventListener("resize", resize);
+
+const gl = cv.getContext("webgl", {antialias:false, preserveDrawingBuffer:false})
+        || cv.getContext("experimental-webgl");
+if(!gl){ document.body.innerHTML = "<h2 style='color:#fff;padding:20px'>WebGL not supported</h2>"; throw new Error("no webgl"); }
+
+function compile(type, src){
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src); gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh, gl.COMPILE_STATUS)){
+    console.error(gl.getShaderInfoLog(sh)); throw new Error("shader compile failed: "+gl.getShaderInfoLog(sh));
+  }
+  return sh;
+}
+function program(vsSrc, fsSrc){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)){
+    console.error(gl.getProgramInfoLog(p)); throw new Error("link failed: "+gl.getProgramInfoLog(p));
+  }
+  return p;
+}
+
+const VS = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main(){
+  vUv = aPos*0.5+0.5;
+  gl_Position = vec4(aPos,0.0,1.0);
+}`;
+
+// ---- Main scene shader: PORT TRUNG THỰC từ rossning92/Blackhole (shader/blackhole_main.frag) ----
+// Đã fetch source thật, giữ verbatim: snoise (simplex 3D), accel() (gia tốc hấp dẫn theo bảo toàn
+// mô-men góc h²), traceColor() (raymarch 300 bước dọc tia, mỗi bước bẻ cong dir rồi tích luỹ màu đĩa),
+// adiskColor() (mật độ khối 3D + simplex noise), tỉ lệ số gốc (horizon=1, innerR=2.6, outerR=12,
+// adiskHeight=0.2). CHỈ thay 2 chỗ cần asset ảnh ngoài (colorMap texture, skybox cubemap) bằng hàm
+// giải tích/thủ tục inline — vì single-file không nhúng ảnh ngoài. uFlare là phần MỞ RỘNG của mình
+// (không có trong bản gốc) để chứng minh audio-reactive, cộng thêm chứ không đổi thuật toán gốc.
+const SCENE_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uFlare;
+uniform float uCamDist;
+uniform float uCamElev;
+
+const float PI = 3.14159265359;
+
+// ---- verbatim: simplex 3D noise (Ian McEwan, Ashima Arts) ----
+vec4 permute(vec4 x){ return mod(((x*34.0)+1.0)*x, 289.0); }
+vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314*r; }
+float snoise(vec3 v){
+  const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+  vec3 i  = floor(v + dot(v, C.yyy));
+  vec3 x0 = v - i + dot(i, C.xxx);
+  vec3 g = step(x0.yzx, x0.xyz);
+  vec3 l = 1.0 - g;
+  vec3 i1 = min(g.xyz, l.zxy);
+  vec3 i2 = max(g.xyz, l.zxy);
+  vec3 x1 = x0 - i1 + 1.0*C.xxx;
+  vec3 x2 = x0 - i2 + 2.0*C.xxx;
+  vec3 x3 = x0 - 1.0 + 3.0*C.xxx;
+  i = mod(i, 289.0);
+  vec4 p = permute(permute(permute(
+      i.z + vec4(0.0, i1.z, i2.z, 1.0))
+    + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+    + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+  float n_ = 1.0/7.0;
+  vec3 ns = n_*D.wyz - D.xzx;
+  vec4 j = p - 49.0*floor(p*ns.z*ns.z);
+  vec4 x_ = floor(j*ns.z);
+  vec4 y_ = floor(j - 7.0*x_);
+  vec4 x = x_*ns.x + ns.yyyy;
+  vec4 y = y_*ns.x + ns.yyyy;
+  vec4 h = 1.0 - abs(x) - abs(y);
+  vec4 b0 = vec4(x.xy, y.xy);
+  vec4 b1 = vec4(x.zw, y.zw);
+  vec4 s0 = floor(b0)*2.0 + 1.0;
+  vec4 s1 = floor(b1)*2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+  vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+  vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+  vec3 p0 = vec3(a0.xy, h.x);
+  vec3 p1 = vec3(a0.zw, h.y);
+  vec3 p2 = vec3(a1.xy, h.z);
+  vec3 p3 = vec3(a1.zw, h.w);
+  vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+  m = m*m;
+  return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+}
+
+// ---- thay colorMap texture bằng gradient giải tích (single-file, không nhúng ảnh) ----
+vec3 proceduralColorMap(float t){
+  t = clamp(t, 0.0, 1.0);
+  vec3 hot=vec3(1.0,0.95,0.85), midc=vec3(1.0,0.5,0.15), cool=vec3(0.55,0.12,0.04);
+  vec3 a = mix(hot, midc, clamp(t*2.0,0.0,1.0));
+  vec3 b = mix(midc, cool, clamp(t*2.0-1.0,0.0,1.0));
+  return mix(a, b, step(0.5,t));
+}
+// ---- thay skybox cubemap bằng starfield/nebula thủ tục theo hướng tia ----
+float hash13(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453123); }
+vec3 proceduralSkybox(vec3 dir){
+  vec2 sp = dir.xy/(abs(dir.z)+1.2)*5.0;
+  float cell = hash13(vec3(floor(sp*38.0), floor(dir.z*4.0)));
+  float st = pow(cell, 26.0);
+  vec3 nebula = mix(vec3(0.025,0.02,0.05), vec3(0.05,0.035,0.09), 0.5+0.5*sin(dir.x*2.3+dir.y*1.7));
+  return vec3(st)*1.6 + nebula*0.5;
+}
+
+// ---- verbatim: accel theo bảo toàn mô-men góc h² (photon orbit equation, xấp xỉ Schwarzschild) ----
+vec3 accel(float h2, vec3 pos){
+  float r2 = dot(pos,pos);
+  float r5 = pow(r2, 2.5);
+  return -1.5*h2*pos/r5;
+}
+
+vec3 toSpherical(vec3 p){
+  float rho = sqrt(dot(p,p));
+  float theta = atan(p.z, p.x);
+  float phi = asin(p.y/rho);
+  return vec3(rho, theta, phi);
+}
+
+// ---- verbatim cấu trúc: mật độ khối 3D của đĩa bồi tụ + simplex noise xoáy khí ----
+const float INNER_R = 2.6;
+const float OUTER_R = 12.0;
+const float DISK_H = 0.2;
+const int NOISE_LOD = 4;
+
+void adiskColor(vec3 pos, inout vec3 color, float uFlareBoost){
+  float density = max(0.0, 1.0 - length(pos/vec3(OUTER_R, DISK_H, OUTER_R)));
+  if(density < 0.001) return;
+  density *= pow(1.0 - abs(pos.y)/DISK_H, 1.0);
+  density *= smoothstep(INNER_R, INNER_R*1.1, length(pos));
+  if(density < 0.001) return;
+
+  vec3 sc = toSpherical(pos);
+  sc.y *= 2.0; sc.z *= 4.0;
+  density *= 1.0/pow(sc.x, 1.0);
+  // WG3.2: hệ số gốc 16000.0 làm mọi vùng đĩa bão hoà trắng sau tonemap Reinhard (mất chi tiết
+  // noise); 900.0 lại quá tối (gần như không thấy đĩa). Điểm giữa ~3500 giữ cả độ sáng lẫn chi tiết.
+  density *= 3500.0;
+
+  float noiseVal = 1.0;
+  vec3 scN = sc;
+  for(int i=0;i<NOISE_LOD;i++){
+    noiseVal *= 0.5*snoise(scN*pow(float(i),2.0)) + 0.5;
+    if(mod(float(i),2.0) < 0.5) scN.y += uTime*0.5; else scN.y -= uTime*0.5;
+  }
+  vec3 dustColor = proceduralColorMap(sc.x/OUTER_R);
+  color += density*0.5*dustColor*abs(noiseVal)*uFlareBoost;
+}
+
+// ---- verbatim: raymarch dọc tia, bẻ cong theo accel(), tích luỹ màu đĩa mỗi bước ----
+vec3 traceColor(vec3 pos, vec3 dir){
+  vec3 color = vec3(0.0);
+  float STEP_SIZE = 0.1;
+  dir *= STEP_SIZE;
+  vec3 h = cross(pos, dir);
+  float h2 = dot(h,h);
+  float uFlareBoost = 1.0 + uFlare*1.3;
+
+  for(int i=0;i<300;i++){
+    vec3 acc = accel(h2, pos);
+    dir += acc;
+    if(dot(pos,pos) < 1.0){ return color; }
+    adiskColor(pos, color, uFlareBoost);
+    pos += dir;
+  }
+
+  vec3 sd = dir;
+  float rotA = uTime*0.02;
+  float ca=cos(rotA), sa=sin(rotA);
+  sd = vec3(sd.x*ca+sd.z*sa, sd.y, -sd.x*sa+sd.z*ca);
+  color += proceduralSkybox(normalize(sd));
+
+  // photon ring: khi tia gần chân trời (b nhỏ) nhưng vừa thoát — lóe theo nốt (mở rộng riêng)
+  float bMin = length(cross(pos, normalize(dir)));
+  float ring = exp(-pow((bMin-1.35)*3.0, 2.0)) * (0.5+uFlare*1.4);
+  color += vec3(1.0,0.95,0.86)*ring;
+
+  return color;
+}
+
+mat3 lookAt3(vec3 origin, vec3 target, float roll){
+  vec3 rr = vec3(sin(roll), cos(roll), 0.0);
+  vec3 ww = normalize(target-origin);
+  vec3 uu = normalize(cross(ww, rr));
+  vec3 vv = normalize(cross(uu, ww));
+  return mat3(uu, vv, ww);
+}
+
+void main(){
+  vec3 cameraPos = vec3(-cos(uTime*0.1)*uCamDist, sin(uTime*0.1)*uCamElev, sin(uTime*0.1)*uCamDist);
+  vec3 target = vec3(0.0);
+  mat3 view = lookAt3(cameraPos, target, 0.0);
+
+  vec2 uv = vUv - 0.5; uv.x *= uRes.x/uRes.y;
+  vec3 dir = normalize(vec3(-uv.x, uv.y, 1.0));
+  dir = view*dir;
+
+  gl_FragColor = vec4(traceColor(cameraPos, dir), 1.0);
+}`;
+
+const BRIGHT_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+void main(){
+  vec3 c = texture2D(uTex, vUv).rgb;
+  float lum = dot(c, vec3(0.299,0.587,0.114));
+  float w = smoothstep(0.8, 1.6, lum);  // WG3.1: ngưỡng cao hơn → bloom chỉ bắt vùng thật sự sáng nhất
+  gl_FragColor = vec4(c*w, 1.0);
+}`;
+
+const BLUR_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+void main(){
+  vec3 sum = texture2D(uTex, vUv).rgb*0.227027;
+  sum += texture2D(uTex, vUv+uDir*1.0).rgb*0.1945946;
+  sum += texture2D(uTex, vUv-uDir*1.0).rgb*0.1945946;
+  sum += texture2D(uTex, vUv+uDir*2.0).rgb*0.1216216;
+  sum += texture2D(uTex, vUv-uDir*2.0).rgb*0.1216216;
+  sum += texture2D(uTex, vUv+uDir*3.0).rgb*0.054054;
+  sum += texture2D(uTex, vUv-uDir*3.0).rgb*0.054054;
+  gl_FragColor = vec4(sum, 1.0);
+}`;
+
+const COMPOSITE_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uBloomStrength;
+uniform float uGamma;
+uniform bool uTonemap;
+void main(){
+  vec3 scene = texture2D(uScene, vUv).rgb;
+  vec3 bloom = texture2D(uBloom, vUv).rgb;
+  vec3 c = scene + bloom*uBloomStrength;
+  if(uTonemap) c = c/(c+vec3(1.0));
+  c = pow(max(c,vec3(0.0)), vec3(1.0/uGamma));
+  gl_FragColor = vec4(c,1.0);
+}`;
+
+const progScene = program(VS, SCENE_FS);
+const progBright = program(VS, BRIGHT_FS);
+const progBlur = program(VS, BLUR_FS);
+const progComposite = program(VS, COMPOSITE_FS);
+
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+function bindQuad(prog){
+  const loc = gl.getAttribLocation(prog, "aPos");
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+}
+
+function makeFBO(w,h){
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return {fbo, tex, w, h};
+}
+
+let sceneFBO, blurA, blurB, bufW, bufH;
+function buildFBOs(){
+  bufW = cv.width; bufH = cv.height;
+  sceneFBO = makeFBO(bufW, bufH);
+  const hw = Math.max(1,Math.round(bufW/2)), hh = Math.max(1,Math.round(bufH/2));
+  blurA = makeFBO(hw,hh); blurB = makeFBO(hw,hh);
+}
+buildFBOs();
+
+const els = {
+  camDist: document.getElementById("camDist"),
+  camElev: document.getElementById("camElev"),
+  bloomStr: document.getElementById("bloomStr"),
+  gamma: document.getElementById("gamma"),
+  pulse: document.getElementById("pulse"),
+  fps: document.getElementById("fps"),
+};
+let flare = 0;
+els.pulse.addEventListener("click", ()=>{ flare = 1.0; });
+// mô phỏng note-hit tự động mỗi ~1.4s, giống cách app chính bơm bhFlare theo spawnQ khi có nốt kêu
+let nextAutoPulse = 1.2;
+
+function setUniforms(prog, obj){
+  for(const k in obj){
+    const loc = gl.getUniformLocation(prog, k);
+    if(loc===null) continue;
+    const v = obj[k];
+    if(typeof v==="number") gl.uniform1f(loc, v);
+    else if(typeof v==="boolean") gl.uniform1i(loc, v?1:0);
+    else if(v.length===2) gl.uniform2f(loc, v[0], v[1]);
+  }
+}
+
+let lastT = performance.now(), fpsAcc=0, fpsN=0, fpsShown=0;
+function frame(now){
+  const dt = Math.min((now-lastT)/1000, 0.05); lastT = now;
+  fpsAcc += dt; fpsN++;
+  if(fpsAcc>0.5){ fpsShown = Math.round(fpsN/fpsAcc); fpsAcc=0; fpsN=0; els.fps.textContent = fpsShown+" fps"; }
+
+  nextAutoPulse -= dt;
+  if(nextAutoPulse<=0){ flare = Math.max(flare, 0.85); nextAutoPulse = 1.1 + Math.random()*1.0; }
+  flare = Math.max(0, flare - dt*1.8);
+
+  const t = now/1000;
+  const bloomStrength = els.bloomStr.value/100;
+  const gamma = els.gamma.value/100;
+  const camDist = +els.camDist.value;
+  const camElev = +els.camElev.value;
+
+  if(cv.width!==bufW || cv.height!==bufH) buildFBOs();
+
+  // Pass 1: scene
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fbo);
+  gl.viewport(0,0,sceneFBO.w,sceneFBO.h);
+  gl.useProgram(progScene);
+  bindQuad(progScene);
+  setUniforms(progScene, {uRes:[sceneFBO.w,sceneFBO.h], uTime:t, uFlare:flare, uCamDist:camDist, uCamElev:camElev});
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // Pass 2: bright-pass (downsample into blurA)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, blurA.fbo);
+  gl.viewport(0,0,blurA.w,blurA.h);
+  gl.useProgram(progBright);
+  bindQuad(progBright);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
+  setUniforms(progBright, {uTex:0});
+  gl.uniform1i(gl.getUniformLocation(progBright,"uTex"),0);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // Pass 3/4: separable blur — WG3.1: giảm 3→1 vòng để viền chân trời/photon ring giữ độ sắc nét
+  // thay vì nhoè lan (nguyên nhân chính khiến silhouette "trông fake" trước đó)
+  gl.useProgram(progBlur); bindQuad(progBlur);
+  for(let i=0;i<1;i++){
+    gl.bindFramebuffer(gl.FRAMEBUFFER, blurB.fbo);
+    gl.viewport(0,0,blurB.w,blurB.h);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, blurA.tex);
+    gl.uniform1i(gl.getUniformLocation(progBlur,"uTex"),0);
+    gl.uniform2f(gl.getUniformLocation(progBlur,"uDir"), 1/blurA.w, 0);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, blurA.fbo);
+    gl.viewport(0,0,blurA.w,blurA.h);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, blurB.tex);
+    gl.uniform1i(gl.getUniformLocation(progBlur,"uTex"),0);
+    gl.uniform2f(gl.getUniformLocation(progBlur,"uDir"), 0, 1/blurA.h);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+  }
+
+  // Pass 5: composite scene + bloom -> screen
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0,0,cv.width,cv.height);
+  gl.useProgram(progComposite); bindQuad(progComposite);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, blurA.tex);
+  gl.uniform1i(gl.getUniformLocation(progComposite,"uScene"),0);
+  gl.uniform1i(gl.getUniformLocation(progComposite,"uBloom"),1);
+  gl.uniform1f(gl.getUniformLocation(progComposite,"uBloomStrength"), bloomStrength);
+  gl.uniform1f(gl.getUniformLocation(progComposite,"uGamma"), gamma);
+  gl.uniform1i(gl.getUniformLocation(progComposite,"uTonemap"), 1);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
