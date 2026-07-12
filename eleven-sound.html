@@ -1458,7 +1458,49 @@ const R={ pick:a=>a[Math.floor(Math.random()*a.length)],
 const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","camera","blackhole","planet","photoreal","visualout"];
 const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
 
+/* ================= chống trùng khi Random (sound/visual) ================= */
+const SIG_BUCKETS=8;
+function nodeSig(n){                          // chữ ký 1 node: type + tham số đã lượng tử hoá (bắt "trùng cảm giác", không cần trùng tuyệt đối)
+  const parts=(n.def.params||[]).map(p=>{
+    if(p.type==="select") return p.k+"="+n.p[p.k];
+    const frac=(n.p[p.k]-p.min)/((p.max-p.min)||1);
+    return p.k+"="+Math.round(Math.max(0,Math.min(1,frac))*SIG_BUCKETS);
+  });
+  return n.type+"{"+parts.sort().join(",")+"}";
+}
+function graphSignatures(){                   // tách sound/visual — mirror đúng logic isVis/kill của _genVisualCluster()
+  const isVis=n=>VIS_TYPES.includes(n.type);
+  const feedsVisualOnly=n=>{                  // remap/nguồn value chỉ đổ ra node visual → tính là visual, không lẫn vào sound
+    const outs=edges.filter(e=>e.from.id===n.id);
+    return outs.length>0 && outs.every(e=>{const t=nodes.get(e.to.id); return t&&isVis(t);});
+  };
+  const viz=[], snd=[];
+  for(const n of nodes.values()) (isVis(n)||feedsVisualOnly(n)?viz:snd).push(nodeSig(n));
+  return { visual: viz.sort().join("|"), sound: snd.sort().join("|") };
+}
+function hashStr(s){                          // FNV-1a 32-bit, đồng bộ — không cần crypto.subtle async
+  let h=0x811c9dc5;
+  for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=(h*0x01000193)>>>0; }
+  return h.toString(16).padStart(8,"0");
+}
+function fingerprint(){ const s=graphSignatures(); return { sound:hashStr(s.sound), visual:hashStr(s.visual) }; }
+
+const RECORD_HISTORY_KEY="elevenRecordHistory", RECORD_HISTORY_MAX=500, RANDOM_RETRY_MAX=8;
+function loadRecordHistory(){ try{ return JSON.parse(localStorage.getItem(RECORD_HISTORY_KEY)||"[]"); }catch(_){ return []; } }
+function pushRecordHistory(fp){
+  const h=loadRecordHistory(); h.push({sound:fp.sound,visual:fp.visual,t:Date.now()});
+  while(h.length>RECORD_HISTORY_MAX) h.shift();
+  try{ localStorage.setItem(RECORD_HISTORY_KEY, JSON.stringify(h)); }catch(_){}
+}
+function isDupe(fp,dims){ const h=loadRecordHistory(); return dims.some(d=>h.some(e=>e[d]===fp[d])); }
+
 function randomVisual(){
+  for(let a=0;a<RANDOM_RETRY_MAX;a++){
+    _genVisualCluster();
+    if(a===RANDOM_RETRY_MAX-1 || !isDupe(fingerprint(),["visual"])) break;
+  }
+}
+function _genVisualCluster(){
   // xoá cụm visual cũ: node visual + remap chỉ đổ ra node visual
   const isVis=n=>VIS_TYPES.includes(n.type);
   const kill=[];
@@ -1521,8 +1563,17 @@ function randomVisual(){
 }
 
 function buildRandom(){
-  bus.stopPad(); bus.stopNoise();
-  clearGraph();
+  for(let a=0;a<RANDOM_RETRY_MAX;a++){
+    bus.stopPad(); bus.stopNoise();
+    clearGraph();
+    _genSoundGraph();
+    if(a===RANDOM_RETRY_MAX-1 || !isDupe(fingerprint(),["sound"])) break;
+  }
+  randomVisual();
+  autoArrange();
+  clockId++; history.push();
+}
+function _genSoundGraph(){
   const scale=R.pick(["pentatonic","pentatonic","major","japanese"]);
   const root=R.pick(["C","C","D","D","E","F","G"]);   // ưu tiên gốc trầm, tránh chói
   const sc=addNode("scale",40,40,{scale,root,oct:2});
@@ -1568,10 +1619,6 @@ function buildRandom(){
     C(lf,"value",rb,"value","value"); C(rb,"value",lead,"bright","value");
   }
   addNode("master",1020,180,{wet:R.pick([.7,.75,.8,.85]),size:R.pick([5,6,7])});
-
-  randomVisual();
-  autoArrange();
-  clockId++; history.push();
 }
 
 /* ================= viewport ================= */
@@ -3031,18 +3078,23 @@ playBtn.addEventListener("click",async()=>{
 
 // ── RECORD / EXPORT ─────────────────────────────────────────────
 // rasterize toàn giao diện app (node graph là DOM) qua SVG foreignObject — không cần lib, không popup
-function snapshotUI(){
+function snapshotUI(el=document.getElementById("main"), exclude=""){
   return new Promise((resolve,reject)=>{
-    const el=document.body, r=el.getBoundingClientRect();
+    const r=el.getBoundingClientRect();
     const w=Math.max(1,Math.ceil(r.width)), h=Math.max(1,Math.ceil(r.height));
-    const css=[...document.querySelectorAll("style")].map(s=>s.textContent).join("\n");
+    // ép font cụ thể (bỏ ui-monospace/var()) — foreignObject là document-context tách biệt,
+    // var(--mono) qua :root và/hoặc từ khoá ui-monospace không đảm bảo raster đúng trong đó
+    const css=[...document.querySelectorAll("style")].map(s=>s.textContent).join("\n")
+      +`\n*{font-family:"Cascadia Code","SF Mono",Consolas,monospace!important}`;
     const clone=el.cloneNode(true);
     clone.querySelectorAll("script").forEach(n=>n.remove());
+    if(exclude) clone.querySelectorAll(exclude).forEach(n=>n.remove());
     clone.style.width=w+"px"; clone.style.height=h+"px";
     const html=new XMLSerializer().serializeToString(clone);
+    // wrapper dùng <body class="..."> (không phải <div>) để rule CSS "body.simple X{...}" vẫn khớp đúng trong bản raster
     const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">`+
       `<foreignObject x="0" y="0" width="${w}" height="${h}">`+
-      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px"><style>${css}</style>${html}</div>`+
+      `<body class="${document.body.className}" xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px"><style>${css}</style>${html}</body>`+
       `</foreignObject></svg>`;
     const img=new Image();
     const to=setTimeout(()=>{ img.onload=img.onerror=null; reject(new Error("snapshot timeout")); },1500);
@@ -3053,9 +3105,9 @@ function snapshotUI(){
 }
 const recorder={
   active:false, mode:"viewport", mr:null, chunks:[], stream:null, recCv:null, recCtx:null,
-  ui:null, uiTimer:0,
+  ui:null, uiTimer:0, headerUi:null, headerSnapping:false, headerLastSnap:0,
   async start(mode){
-    this.mode=mode; this.chunks=[]; this.ui=null;
+    this.mode=mode; this.chunks=[]; this.ui=null; this.headerUi=null;
     if(!bus.ready){ await bus.init(); clockId++;
       playBtn.textContent="■ Playing"; playBtn.classList.add("on"); }
     else if(bus.ctx.state!=="running"){ await bus.ctx.resume(); clockId++;
@@ -3063,7 +3115,7 @@ const recorder={
     const dpr=devicePixelRatio||1;
     let w,h;
     if(mode==="app"){
-      const r=document.body.getBoundingClientRect();
+      const r=document.getElementById("main").getBoundingClientRect();
       w=Math.round(r.width*dpr); h=Math.round(r.height*dpr);
       this.ui=await snapshotUI().catch(()=>null);   // chụp lần đầu (có thể null nếu browser chặn)
       uiDirty=false; this.lastSnap=performance.now(); this.snapping=false;
@@ -3073,6 +3125,15 @@ const recorder={
       if(SZ){ w=SZ[0]; h=SZ[1]; }
       else{ w=vp.cv.width||Math.round(vp.cv.clientWidth*dpr);   // panel: giữ backing-store dpr
             h=vp.cv.height||Math.round(vp.cv.clientHeight*dpr); }
+      this.contentH=h;                              // chiều cao nội dung GIỮ NGUYÊN đúng tỉ lệ đã chọn — không co lại cho header
+      this.headerUi=await snapshotUI(document.querySelector("header"), "#recLockBtn,#recPassPop,#recSize,#recDuration,#recBtn,#timeLbl").catch(()=>null);   // ghép menubar phía trên nội dung
+      uiDirty=false; this.headerLastSnap=performance.now(); this.headerSnapping=false;
+      this.headerDrawH=0;
+      if(this.headerUi){
+        const sx=w/this.headerUi.width;
+        this.headerDrawH=Math.min(h*0.35, this.headerUi.height*sx);
+        h=this.contentH+this.headerDrawH;           // CỘNG thêm phía trên — tổng canvas cao hơn, nội dung không bị ép co
+      }
     }
     this.recCv=Object.assign(document.createElement("canvas"),{width:w,height:h});
     this.recCtx=this.recCv.getContext("2d");
@@ -3111,7 +3172,7 @@ const recorder={
         snapshotUI().then(im=>{this.ui=im;this.snapping=false;}).catch(()=>{this.snapping=false;});
       }
       if(this.ui) g.drawImage(this.ui,0,0,w,h);   // nền: giao diện app đã raster (dây đã ẩn ở CSS)
-      const br=document.body.getBoundingClientRect();
+      const br=document.getElementById("main").getBoundingClientRect();
       const sx=w/br.width, sy=h/br.height;
       // dây: ghép canvas #wireFx (mượt) đúng vùng node graph
       const pr=paneWrap.getBoundingClientRect();
@@ -3123,19 +3184,27 @@ const recorder={
       g.drawImage(vp.bg,x,y,vw,vh);
       g.filter="none";
       g.drawImage(vp.cv,x,y,vw,vh);
-    }else if(this.recSize && this.recSize!=="panel"){
-      // tỉ lệ tuỳ chọn: nebula phủ kín (cover) + vòng fit trọn (contain, không crop)
-      const bgR=fitRect(vp.bg.width,vp.bg.height,w,h,"cover");
-      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
-      g.drawImage(vp.bg,bgR.x,bgR.y,bgR.w,bgR.h);
-      g.filter="none";
-      const vR=fitRect(vp.cv.width,vp.cv.height,w,h,"contain");
-      g.drawImage(vp.cv,vR.x,vR.y,vR.w,vR.h);
-    }else{
-      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
-      g.drawImage(vp.bg,0,0,w,h);
-      g.filter="none";
-      g.drawImage(vp.cv,0,0,w,h);
+    }else{   // mode viewport: header chiều cao CỐ ĐỊNH từ lúc start (phía trên) + nội dung giữ nguyên tỉ lệ đã chọn
+      if(uiDirty && !this.headerSnapping && performance.now()-this.headerLastSnap>250){
+        this.headerSnapping=true; uiDirty=false; this.headerLastSnap=performance.now();
+        snapshotUI(document.querySelector("header"), "#recLockBtn,#recPassPop,#recSize,#recDuration,#recBtn,#timeLbl").then(im=>{this.headerUi=im;this.headerSnapping=false;}).catch(()=>{this.headerSnapping=false;});
+      }
+      const contentY=this.headerDrawH||0, contentH=this.contentH||h;   // cố định từ lúc start() — không tính lại theo h hiện tại
+      if(this.headerUi && this.headerDrawH>0) g.drawImage(this.headerUi,0,0,w,this.headerDrawH);
+      if(this.recSize && this.recSize!=="panel"){
+        // tỉ lệ tuỳ chọn: nebula phủ kín (cover) + vòng fit trọn (contain, không crop)
+        const bgR=fitRect(vp.bg.width,vp.bg.height,w,contentH,"cover");
+        g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+        g.drawImage(vp.bg,bgR.x,contentY+bgR.y,bgR.w,bgR.h);
+        g.filter="none";
+        const vR=fitRect(vp.cv.width,vp.cv.height,w,contentH,"contain");
+        g.drawImage(vp.cv,vR.x,contentY+vR.y,vR.w,vR.h);
+      }else{
+        g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+        g.drawImage(vp.bg,0,contentY,w,contentH);
+        g.filter="none";
+        g.drawImage(vp.cv,0,contentY,w,contentH);
+      }
     }
     const t=performance.now();
     if(t-this._lastCap>=33){ this._vTrack.requestFrame(); this._lastCap=t; }
@@ -3151,6 +3220,7 @@ const recorder={
   },
   _save(){
     if(!this.chunks.length) return;
+    pushRecordHistory(fingerprint());   // chỉ ghi lịch sử chống trùng khi record thực sự ra blob, không phải mỗi lần Random
     const blob=new Blob(this.chunks,{type:"video/webm"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a"); a.href=url;
