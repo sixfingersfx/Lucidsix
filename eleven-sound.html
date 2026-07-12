@@ -587,12 +587,14 @@ const DEFS={
       {k:"lines",label:"lines",type:"range",min:1,max:6,step:1,v:1},
       {k:"period",label:"period s",type:"range",min:1,max:12,step:.5,v:4},
       {k:"inc",label:"drift %",type:"range",min:0,max:20,step:.5,v:6},
-      {k:"cycle",label:"cycle s",type:"range",min:20,max:120,step:5,v:45},
+      {k:"cycle",label:"cycle s",type:"range",min:200,max:2000,step:50,v:500},
+      {k:"rbase",label:"base s",type:"range",min:20,max:120,step:5,v:45},
     ],
     eval(n,t){
       const count=n.p.rings|0, lines=Math.max(1,n.p.lines|0), base=n.p.period, d=n.p.inc/100;
-      const rephase=n.p.mode==="rephase", cyc=n.p.cycle;
-      const per=i=> rephase ? cyc/(3+i) : base*(1+d*i);   // rephase: chu kỳ hài hòa → hội tụ về 0
+      const rephase=n.p.mode==="rephase", cyc=n.p.cycle, rbase=n.p.rbase;
+      const climaxN=rephase?Math.max(1,Math.round(cyc/rbase)):1;
+      const per=i=> rephase ? cyc/(climaxN*(3+i)+1) : base*(1+d*i);   // +1 phá ước số chung climaxN → hội tụ thật chỉ tại bội số của cycle, không sớm tại rbase
       const s=n.state;
       if(s.clockId!==clockId||s.count!==count||s.lines!==lines){
         s.clockId=clockId; s.count=count; s.lines=lines; s.lastScan=t;
@@ -612,7 +614,7 @@ const DEFS={
           }
         }
       }
-      if(rephase){                              // climax: mọi vòng trùng pha tại bội số của cycle
+      if(rephase){                              // climax: mọi vòng trùng pha CHÍNH XÁC tại bội số của cycle (không còn hội tụ sớm tại rbase)
         let kc=Math.ceil(s.lastScan/cyc);
         while(kc*cyc<horizon){
           const at=kc*cyc;
@@ -942,8 +944,8 @@ const DEFS={
 const DOCS={
   scale:{desc:"Sinh <b>bộ nốt</b> (tần số) từ một thang âm để các node khác chọn nốt. Đây là gốc giai điệu. Nối cổng <b>notes</b> vào NOTE ASSIGN.",
     params:"<b>scale</b>: loại thang (pentatonic dễ nghe, minor sâu, major sáng, japanese thiền).<br><b>root</b>: nốt gốc (cao/thấp).<br><b>octaves</b>: số quãng tám — nhiều hơn = dải rộng hơn."},
-  drift:{desc:"Đồng hồ <b>polyrhythm</b>: nhiều vòng quay lệch pha, mỗi khi vòng chạm vạch sẽ phát một <b>trig</b>. Nối <b>trig</b> vào NOTE ASSIGN.<br><b>mode drift</b>: lệch pha bất tận (trôi liên tục). <b>mode rephase</b>: chu kỳ hài hòa → cứ <i>cycle</i> giây mọi vòng <b>trùng pha</b> = tất cả nốt đánh cùng lúc + hình hội tụ đối xứng + cú sub-bass bùng nổ (như ref).",
-    params:"<b>mode</b>: drift / rephase.<br><b>rings</b>: số vòng.<br><b>lines</b>: số vạch mỗi vòng.<br><b>period s / drift %</b>: (mode drift) chu kỳ & độ trôi.<br><b>cycle s</b>: (mode rephase) chu kỳ hội tụ bùng nổ."},
+  drift:{desc:"Đồng hồ <b>polyrhythm</b>: nhiều vòng quay lệch pha, mỗi khi vòng chạm vạch sẽ phát một <b>trig</b>. Nối <b>trig</b> vào NOTE ASSIGN.<br><b>mode drift</b>: lệch pha bất tận (trôi liên tục). <b>mode rephase</b>: các vòng xoay nhanh theo <i>base s</i> (tốc độ, không đổi dù cycle lớn) nhưng chỉ thực sự <b>trùng pha</b> tất cả cùng lúc đúng mỗi <i>cycle s</i> giây — lúc đó mới có hình hội tụ đối xứng + cú sub-bass bùng nổ (như ref).",
+    params:"<b>mode</b>: drift / rephase.<br><b>rings</b>: số vòng.<br><b>lines</b>: số vạch mỗi vòng.<br><b>period s / drift %</b>: (mode drift) chu kỳ & độ trôi.<br><b>base s</b>: (mode rephase) tốc xoay cơ bản — không đổi dù cycle lớn.<br><b>cycle s</b>: (mode rephase) chu kỳ trùng pha/bùng nổ thật sự (chính xác, không làm tròn)."},
   lfo:{desc:"Dao động chậm 0..1 hình sin theo thời gian. Dùng để <b>tự động điều biến</b> thông số khác (độ sáng, glow, hue…). Nối <b>value</b> qua REMAP rồi tới đích.",
     params:"<b>rate Hz</b>: tốc độ dao động — nhỏ = biến đổi rất chậm/thiền."},
   activity:{desc:"Đo <b>mật độ nốt</b> vừa phát (0..1) trong ~3 giây gần nhất. Càng nhiều nốt → giá trị càng cao. Dùng để pad/noise/visual phản ứng theo độ 'bận' của bản nhạc.",
@@ -1122,7 +1124,7 @@ const history={
 /* ================= presets ================= */
 function buildDefault(){
   clearGraph();
-  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:90});
+  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:450,rbase:90});
   const as=addNode("assign",280,120,{map:"registers"}), hu=addNode("humanize",480,120);
   const ma=addNode("marimba",700,60), be=addNode("bell",880,240,{gain:.3});
   const pb=addNode("prob",430,270,{chance:30}), ec=addNode("echo",650,250,{delay:.25,vel:60});
@@ -1157,7 +1159,7 @@ function buildDefault(){
 function buildRain(){
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"japanese",root:"D"});
-  const dr=addNode("drift",40,240,{mode:"rephase",cycle:66,rings:9});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:330,rbase:66,rings:9});
   const as=addNode("assign",280,120,{vel:.6,map:"registers"}), hu=addNode("humanize",480,120,{tj:10,vj:25});
   const ma=addNode("marimba",700,60,{gain:.7}), be=addNode("bell",700,200,{gain:.2});
   const dr2=addNode("drift",40,520,{rings:3,period:9,inc:4});
@@ -1184,7 +1186,7 @@ function buildRain(){
 function buildCalm(){
   /* reproduces the v1 demo sound: one register, marimba only, big wash */
   clearGraph();
-  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:80,rings:7});
+  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:400,rbase:80,rings:7});
   const as=addNode("assign",280,120,{map:"ordered",vel:.6});
   const hu=addNode("humanize",480,120);
   const ma=addNode("marimba",700,100);
@@ -1209,7 +1211,7 @@ function buildDeep(){
   /* minor scale, slow, bass foundation, dark violet */
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"minor",root:"A"});
-  const dr=addNode("drift",40,240,{mode:"rephase",cycle:110,rings:8});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:550,rbase:110,rings:8});
   const as=addNode("assign",280,120,{map:"ordered",vel:.5});
   const hu=addNode("humanize",480,120,{tj:8,vj:20});
   const ma=addNode("marimba",700,80,{gain:.6});
@@ -1237,7 +1239,7 @@ function buildMusicBox(){
   /* major scale, bell lead, 2 trigger lines, sparkly */
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"major",root:"G"});
-  const dr=addNode("drift",40,240,{mode:"rephase",cycle:72,rings:10,lines:2});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:360,rbase:72,rings:10,lines:2});
   const as=addNode("assign",280,120,{map:"ordered",vel:.45});
   const hu=addNode("humanize",480,120,{tj:4,vj:10});
   const be=addNode("bell",700,80,{gain:.55});
@@ -1264,7 +1266,7 @@ function buildThien(){
   /* very sparse, pad-dominant, long trails, ocean noise */
   clearGraph();
   const sc=addNode("scale",40,40,{root:"D"});
-  const dr=addNode("drift",40,240,{mode:"rephase",cycle:120,rings:5});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:600,rbase:120,rings:5});
   const as=addNode("assign",280,120,{map:"ordered",vel:.5});
   const hu=addNode("humanize",480,120,{tj:12,vj:20});
   const ma=addNode("marimba",700,80,{gain:.7});
@@ -1291,7 +1293,7 @@ function buildHoaTau(){
      marimba = main; bell = prob+echo of main; bass = slowest rings -1 oct;
      pad + noise = activity of main */
   clearGraph();
-  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:80,rings:8});
+  const sc=addNode("scale",40,40), dr=addNode("drift",40,240,{mode:"rephase",cycle:400,rbase:80,rings:8});
   const as=addNode("assign",260,120,{map:"ordered",vel:.6});
   const hu=addNode("humanize",470,120);
   const ma=addNode("marimba",900,40,{gain:.85});
@@ -1329,7 +1331,7 @@ function buildLucid(){
   /* homage to Lucid Rhythms ref: soft pluck, stereo-per-ring, long lush reverb */
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"pentatonic",root:"C",oct:2});
-  const dr=addNode("drift",40,240,{mode:"rephase",cycle:90,rings:9,lines:1});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:450,rbase:90,rings:9,lines:1});
   const as=addNode("assign",280,120,{map:"ordered",vel:.55});
   const hu=addNode("humanize",480,120,{tj:6,vj:12});
   const pl=addNode("pluck",700,80,{gain:.75,spread:.8});
@@ -1353,7 +1355,7 @@ function buildCosmos(){
   /* cinematic space: pad tiến hóa + sub-bass + drop + nền vũ trụ */
   clearGraph();
   const sc=addNode("scale",40,40,{scale:"pentatonic",root:"D",oct:2});
-  const dr=addNode("drift",40,240,{mode:"rephase",cycle:90,rings:9,lines:1});
+  const dr=addNode("drift",40,240,{mode:"rephase",cycle:450,rbase:90,rings:9,lines:1});
   const as=addNode("assign",280,120,{map:"ordered",vel:.5});
   const hu=addNode("humanize",480,120,{tj:8,vj:16});
   const pl=addNode("pluck",700,80,{gain:.7,spread:.95});
@@ -1456,7 +1458,49 @@ const R={ pick:a=>a[Math.floor(Math.random()*a.length)],
 const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","camera","blackhole","planet","photoreal","visualout"];
 const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
 
+/* ================= chống trùng khi Random (sound/visual) ================= */
+const SIG_BUCKETS=8;
+function nodeSig(n){                          // chữ ký 1 node: type + tham số đã lượng tử hoá (bắt "trùng cảm giác", không cần trùng tuyệt đối)
+  const parts=(n.def.params||[]).map(p=>{
+    if(p.type==="select") return p.k+"="+n.p[p.k];
+    const frac=(n.p[p.k]-p.min)/((p.max-p.min)||1);
+    return p.k+"="+Math.round(Math.max(0,Math.min(1,frac))*SIG_BUCKETS);
+  });
+  return n.type+"{"+parts.sort().join(",")+"}";
+}
+function graphSignatures(){                   // tách sound/visual — mirror đúng logic isVis/kill của _genVisualCluster()
+  const isVis=n=>VIS_TYPES.includes(n.type);
+  const feedsVisualOnly=n=>{                  // remap/nguồn value chỉ đổ ra node visual → tính là visual, không lẫn vào sound
+    const outs=edges.filter(e=>e.from.id===n.id);
+    return outs.length>0 && outs.every(e=>{const t=nodes.get(e.to.id); return t&&isVis(t);});
+  };
+  const viz=[], snd=[];
+  for(const n of nodes.values()) (isVis(n)||feedsVisualOnly(n)?viz:snd).push(nodeSig(n));
+  return { visual: viz.sort().join("|"), sound: snd.sort().join("|") };
+}
+function hashStr(s){                          // FNV-1a 32-bit, đồng bộ — không cần crypto.subtle async
+  let h=0x811c9dc5;
+  for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=(h*0x01000193)>>>0; }
+  return h.toString(16).padStart(8,"0");
+}
+function fingerprint(){ const s=graphSignatures(); return { sound:hashStr(s.sound), visual:hashStr(s.visual) }; }
+
+const RECORD_HISTORY_KEY="elevenRecordHistory", RECORD_HISTORY_MAX=500, RANDOM_RETRY_MAX=8;
+function loadRecordHistory(){ try{ return JSON.parse(localStorage.getItem(RECORD_HISTORY_KEY)||"[]"); }catch(_){ return []; } }
+function pushRecordHistory(fp){
+  const h=loadRecordHistory(); h.push({sound:fp.sound,visual:fp.visual,t:Date.now()});
+  while(h.length>RECORD_HISTORY_MAX) h.shift();
+  try{ localStorage.setItem(RECORD_HISTORY_KEY, JSON.stringify(h)); }catch(_){}
+}
+function isDupe(fp,dims){ const h=loadRecordHistory(); return dims.some(d=>h.some(e=>e[d]===fp[d])); }
+
 function randomVisual(){
+  for(let a=0;a<RANDOM_RETRY_MAX;a++){
+    _genVisualCluster();
+    if(a===RANDOM_RETRY_MAX-1 || !isDupe(fingerprint(),["visual"])) break;
+  }
+}
+function _genVisualCluster(){
   // xoá cụm visual cũ: node visual + remap chỉ đổ ra node visual
   const isVis=n=>VIS_TYPES.includes(n.type);
   const kill=[];
@@ -1519,12 +1563,22 @@ function randomVisual(){
 }
 
 function buildRandom(){
-  bus.stopPad(); bus.stopNoise();
-  clearGraph();
+  for(let a=0;a<RANDOM_RETRY_MAX;a++){
+    bus.stopPad(); bus.stopNoise();
+    clearGraph();
+    _genSoundGraph();
+    if(a===RANDOM_RETRY_MAX-1 || !isDupe(fingerprint(),["sound"])) break;
+  }
+  randomVisual();
+  autoArrange();
+  clockId++; history.push();
+}
+function _genSoundGraph(){
   const scale=R.pick(["pentatonic","pentatonic","major","japanese"]);
   const root=R.pick(["C","C","D","D","E","F","G"]);   // ưu tiên gốc trầm, tránh chói
   const sc=addNode("scale",40,40,{scale,root,oct:2});
-  const dr=addNode("drift",40,240,{mode:R.chance(.6)?"rephase":"drift",cycle:R.pick([70,90,110]),
+  const rbase=R.pick([70,90,110]);
+  const dr=addNode("drift",40,240,{mode:R.chance(.6)?"rephase":"drift",cycle:rbase*5,rbase,
         rings:R.rint(7,12),period:R.pick([4,5,6]),inc:R.rint(3,7),lines:R.chance(.25)?2:1});
   const as=addNode("assign",300,120,{map:"ordered",vel:R.pick([.5,.55,.6])});
   const hu=addNode("humanize",520,120,{tj:R.rint(4,9),vj:R.rint(10,18)});
@@ -1565,10 +1619,6 @@ function buildRandom(){
     C(lf,"value",rb,"value","value"); C(rb,"value",lead,"bright","value");
   }
   addNode("master",1020,180,{wet:R.pick([.7,.75,.8,.85]),size:R.pick([5,6,7])});
-
-  randomVisual();
-  autoArrange();
-  clockId++; history.push();
 }
 
 /* ================= viewport ================= */
@@ -1676,8 +1726,8 @@ const vp={
   photoCfg:{ speed:1.0, persist:.955, particles:2600, glow:.55 },  // R29.2: giảm tiếp glow nền (1.0->0.75->0.55) cho tối hơn
   photo:null,   // state precompute geodesic hạt Kepler thật (namespace riêng — xem initPhotoBH)
   _bh2P:[0,0],  // scratch toạ độ ra từ _bh2SampleMap (tránh cấp phát mỗi lần gọi)
-  schedule(ring,time){ if(document.hidden) return; this.pending.push({ring,time}); },
-  boom(time){ if(document.hidden) return; this.pending.push({boom:true,time}); },
+  schedule(ring,time){ if(document.hidden && !recorder.active) return; this.pending.push({ring,time}); },
+  boom(time){ if(document.hidden && !recorder.active) return; this.pending.push({boom:true,time}); },
   drawSpaceBg(){
     const cv=this.bg; if(!cv) return;
     const w=cv.clientWidth, h=cv.clientHeight; if(!w||!h) return;
@@ -3028,18 +3078,23 @@ playBtn.addEventListener("click",async()=>{
 
 // ── RECORD / EXPORT ─────────────────────────────────────────────
 // rasterize toàn giao diện app (node graph là DOM) qua SVG foreignObject — không cần lib, không popup
-function snapshotUI(){
+function snapshotUI(el=document.getElementById("main"), exclude=""){
   return new Promise((resolve,reject)=>{
-    const el=document.body, r=el.getBoundingClientRect();
+    const r=el.getBoundingClientRect();
     const w=Math.max(1,Math.ceil(r.width)), h=Math.max(1,Math.ceil(r.height));
-    const css=[...document.querySelectorAll("style")].map(s=>s.textContent).join("\n");
+    // ép font cụ thể (bỏ ui-monospace/var()) — foreignObject là document-context tách biệt,
+    // var(--mono) qua :root và/hoặc từ khoá ui-monospace không đảm bảo raster đúng trong đó
+    const css=[...document.querySelectorAll("style")].map(s=>s.textContent).join("\n")
+      +`\n*{font-family:"Cascadia Code","SF Mono",Consolas,monospace!important}`;
     const clone=el.cloneNode(true);
     clone.querySelectorAll("script").forEach(n=>n.remove());
+    if(exclude) clone.querySelectorAll(exclude).forEach(n=>n.remove());
     clone.style.width=w+"px"; clone.style.height=h+"px";
     const html=new XMLSerializer().serializeToString(clone);
+    // wrapper dùng <body class="..."> (không phải <div>) để rule CSS "body.simple X{...}" vẫn khớp đúng trong bản raster
     const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">`+
       `<foreignObject x="0" y="0" width="${w}" height="${h}">`+
-      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px"><style>${css}</style>${html}</div>`+
+      `<body class="${document.body.className}" xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px"><style>${css}</style>${html}</body>`+
       `</foreignObject></svg>`;
     const img=new Image();
     const to=setTimeout(()=>{ img.onload=img.onerror=null; reject(new Error("snapshot timeout")); },1500);
@@ -3050,9 +3105,9 @@ function snapshotUI(){
 }
 const recorder={
   active:false, mode:"viewport", mr:null, chunks:[], stream:null, recCv:null, recCtx:null,
-  ui:null, uiTimer:0,
+  ui:null, uiTimer:0, headerUi:null, headerSnapping:false, headerLastSnap:0,
   async start(mode){
-    this.mode=mode; this.chunks=[]; this.ui=null;
+    this.mode=mode; this.chunks=[]; this.ui=null; this.headerUi=null;
     if(!bus.ready){ await bus.init(); clockId++;
       playBtn.textContent="■ Playing"; playBtn.classList.add("on"); }
     else if(bus.ctx.state!=="running"){ await bus.ctx.resume(); clockId++;
@@ -3060,7 +3115,7 @@ const recorder={
     const dpr=devicePixelRatio||1;
     let w,h;
     if(mode==="app"){
-      const r=document.body.getBoundingClientRect();
+      const r=document.getElementById("main").getBoundingClientRect();
       w=Math.round(r.width*dpr); h=Math.round(r.height*dpr);
       this.ui=await snapshotUI().catch(()=>null);   // chụp lần đầu (có thể null nếu browser chặn)
       uiDirty=false; this.lastSnap=performance.now(); this.snapping=false;
@@ -3070,10 +3125,21 @@ const recorder={
       if(SZ){ w=SZ[0]; h=SZ[1]; }
       else{ w=vp.cv.width||Math.round(vp.cv.clientWidth*dpr);   // panel: giữ backing-store dpr
             h=vp.cv.height||Math.round(vp.cv.clientHeight*dpr); }
+      this.contentH=h;                              // chiều cao nội dung GIỮ NGUYÊN đúng tỉ lệ đã chọn — không co lại cho header
+      this.headerUi=await snapshotUI(document.querySelector("header"), "#recLockBtn,#recPassPop,#recSize,#recDuration,#recBtn,#timeLbl").catch(()=>null);   // ghép menubar phía trên nội dung
+      uiDirty=false; this.headerLastSnap=performance.now(); this.headerSnapping=false;
+      this.headerDrawH=0;
+      if(this.headerUi){
+        const sx=w/this.headerUi.width;
+        this.headerDrawH=Math.min(h*0.35, this.headerUi.height*sx);
+        h=this.contentH+this.headerDrawH;           // CỘNG thêm phía trên — tổng canvas cao hơn, nội dung không bị ép co
+      }
     }
     this.recCv=Object.assign(document.createElement("canvas"),{width:w,height:h});
     this.recCtx=this.recCv.getContext("2d");
-    const videoStream=this.recCv.captureStream(30);
+    const videoStream=this.recCv.captureStream(0);   // 0 = không tự bắt frame; ta tự requestFrame() để không phụ thuộc rAF/compositing
+    this._vTrack=videoStream.getVideoTracks()[0];
+    this._lastCap=0;
     const audioTrack=bus.recDest.stream.getAudioTracks()[0];
     this.stream=new MediaStream([...videoStream.getVideoTracks(), audioTrack]);
     const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
@@ -3085,9 +3151,14 @@ const recorder={
     this.active=true;
     const durMin=+recDuration.value;
     if(durMin>0) this._durTimer=setTimeout(()=>this.stop(),durMin*60000);
+    // rAF dừng khi tab ẩn — pump riêng tự vẽ+composite+requestFrame để video không đứng hình lúc ẩn
+    this._pump=setInterval(()=>{
+      if(!this.active||!document.hidden) return;
+      vp.draw(now()); this.frame();
+    },33);
     recBtn.textContent="■ Stop"; recBtn.classList.add("rec");
   },
-  frame(){                       // gọi trong loop() — composite từng khung
+  frame(){                       // gọi trong loop() (và trong _pump khi ẩn) — composite từng khung
     if(!this.active||!this.recCtx) return;
     const g=this.recCtx, w=this.recCv.width, h=this.recCv.height;
     g.globalCompositeOperation="source-over";
@@ -3101,7 +3172,7 @@ const recorder={
         snapshotUI().then(im=>{this.ui=im;this.snapping=false;}).catch(()=>{this.snapping=false;});
       }
       if(this.ui) g.drawImage(this.ui,0,0,w,h);   // nền: giao diện app đã raster (dây đã ẩn ở CSS)
-      const br=document.body.getBoundingClientRect();
+      const br=document.getElementById("main").getBoundingClientRect();
       const sx=w/br.width, sy=h/br.height;
       // dây: ghép canvas #wireFx (mượt) đúng vùng node graph
       const pr=paneWrap.getBoundingClientRect();
@@ -3113,23 +3184,34 @@ const recorder={
       g.drawImage(vp.bg,x,y,vw,vh);
       g.filter="none";
       g.drawImage(vp.cv,x,y,vw,vh);
-    }else if(this.recSize && this.recSize!=="panel"){
-      // tỉ lệ tuỳ chọn: nebula phủ kín (cover) + vòng fit trọn (contain, không crop)
-      const bgR=fitRect(vp.bg.width,vp.bg.height,w,h,"cover");
-      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
-      g.drawImage(vp.bg,bgR.x,bgR.y,bgR.w,bgR.h);
-      g.filter="none";
-      const vR=fitRect(vp.cv.width,vp.cv.height,w,h,"contain");
-      g.drawImage(vp.cv,vR.x,vR.y,vR.w,vR.h);
-    }else{
-      g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
-      g.drawImage(vp.bg,0,0,w,h);
-      g.filter="none";
-      g.drawImage(vp.cv,0,0,w,h);
+    }else{   // mode viewport: header chiều cao CỐ ĐỊNH từ lúc start (phía trên) + nội dung giữ nguyên tỉ lệ đã chọn
+      if(uiDirty && !this.headerSnapping && performance.now()-this.headerLastSnap>250){
+        this.headerSnapping=true; uiDirty=false; this.headerLastSnap=performance.now();
+        snapshotUI(document.querySelector("header"), "#recLockBtn,#recPassPop,#recSize,#recDuration,#recBtn,#timeLbl").then(im=>{this.headerUi=im;this.headerSnapping=false;}).catch(()=>{this.headerSnapping=false;});
+      }
+      const contentY=this.headerDrawH||0, contentH=this.contentH||h;   // cố định từ lúc start() — không tính lại theo h hiện tại
+      if(this.headerUi && this.headerDrawH>0) g.drawImage(this.headerUi,0,0,w,this.headerDrawH);
+      if(this.recSize && this.recSize!=="panel"){
+        // tỉ lệ tuỳ chọn: nebula phủ kín (cover) + vòng fit trọn (contain, không crop)
+        const bgR=fitRect(vp.bg.width,vp.bg.height,w,contentH,"cover");
+        g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+        g.drawImage(vp.bg,bgR.x,contentY+bgR.y,bgR.w,bgR.h);
+        g.filter="none";
+        const vR=fitRect(vp.cv.width,vp.cv.height,w,contentH,"contain");
+        g.drawImage(vp.cv,vR.x,contentY+vR.y,vR.w,vR.h);
+      }else{
+        g.filter=`hue-rotate(${drift.toFixed(1)}deg)`;
+        g.drawImage(vp.bg,0,contentY,w,contentH);
+        g.filter="none";
+        g.drawImage(vp.cv,0,contentY,w,contentH);
+      }
     }
+    const t=performance.now();
+    if(t-this._lastCap>=33){ this._vTrack.requestFrame(); this._lastCap=t; }
   },
   stop(){
     clearTimeout(this._durTimer);
+    if(this._pump){ clearInterval(this._pump); this._pump=0; }
     if(this.mr&&this.mr.state!=="inactive") this.mr.stop();
     this.active=false;
     if(this.uiTimer){ clearInterval(this.uiTimer); this.uiTimer=0; }
@@ -3138,6 +3220,7 @@ const recorder={
   },
   _save(){
     if(!this.chunks.length) return;
+    pushRecordHistory(fingerprint());   // chỉ ghi lịch sử chống trùng khi record thực sự ra blob, không phải mỗi lần Random
     const blob=new Blob(this.chunks,{type:"video/webm"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a"); a.href=url;
@@ -3286,7 +3369,8 @@ function loop(){
 requestAnimationFrame(loop);
 document.addEventListener("visibilitychange",()=>{
   if(document.visibilityState==="visible"){   // quay lại tab: chỉ xoá backlog hình (audio đã chạy liên tục)
-    vp.pending.length=0; vp.flashes={}; vp.lastT=now();
+    if(!recorder.active){ vp.pending.length=0; vp.flashes={}; }   // đang record: pump đã drain liên tục, giữ backlog
+    vp.lastT=now();
   }
 });
 window.addEventListener("resize",()=>{ drawWires(); vp.drawSpaceBg(); });
