@@ -864,6 +864,10 @@ const DEFS={
     params:[{k:"amt",label:"amount",type:"range",min:0,max:1,step:.05,v:.5}],
     eval(n,t,inp){ const v=clamp(inp.value??n.p.amt,0,1); vp.links=v; n.state.meter=v; return {out:v}; },
     dispose(){ vp.links=0; } },
+  web:{ title:"WEB", color:"#b48cff", ins:{value:"value"}, outs:{out:"viz"}, meter:true,
+    params:[{k:"amt",label:"amount",type:"range",min:0,max:1,step:.05,v:.5}],
+    eval(n,t,inp){ const v=clamp(inp.value??n.p.amt,0,1); vp.web=v; n.state.meter=v; return {out:v}; },
+    dispose(){ vp.web=0; } },
   particles:{ title:"PARTICLES", color:"#b48cff", ins:{value:"value"}, outs:{out:"viz"}, meter:true,
     params:[{k:"amt",label:"amount",type:"range",min:0,max:1,step:.05,v:.5}],
     eval(n,t,inp){ const v=clamp(inp.value??n.p.amt,0,1); vp.particlesAmt=v; n.state.meter=v; return {out:v}; },
@@ -1013,6 +1017,8 @@ const DOCS={
     params:"<b>mode</b>: off (tắt) / fly (bay).<br><b>speed</b>: tốc độ bay."},
   links:{desc:"Sink hình ảnh: vẽ <b>đường nối</b> giữa các quả bóng liên tiếp — làm rõ cấu trúc polyrhythm.",
     params:"<b>amount</b>: độ đậm đường nối (đè bởi value nếu có nối)."},
+  web:{desc:"Sink hình ảnh: nối <b>chòm sao</b> giữa các bóng ở GẦN nhau (theo khoảng cách) — càng gần càng sáng. Khác LINKS (nối liên tiếp).",
+    params:"<b>amount</b>: độ đậm/mật độ dây chòm sao."},
   postfx:{desc:"Sink hình ảnh (hậu kỳ toàn khung): <b>bloom</b> (quầng sáng điện ảnh), <b>chroma</b> (tách màu viền), <b>grain</b> (nhiễu phim). Cổng <b>value</b> điều biến bloom theo nhạc.",
     params:"<b>bloom</b>: độ lan quầng sáng.<br><b>chroma</b>: viền màu (tách kênh R/G/B).<br><b>grain</b>: nhiễu hạt phim."},
   particles:{desc:"Sink hình ảnh: bắn <b>hạt</b> mỗi khi có điểm phát — thêm lấp lánh.",
@@ -1737,7 +1743,7 @@ const vp={
   scene:null, sceneCtx:null, fx:null, fxCtx:null,   // offscreen buffers cho present pass
   camera:{mode:"off",speed:.2},
   flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
-  boomLevel:0, bgW:0, stars:[], dust:[],
+  boomLevel:0, bgW:0, stars:[], dust:[], ballHist:[],
   // ---- disk scenes: black hole (đĩa bồi tụ) & planet (vành Sao Thổ) ----
   bh:[], bhFlare:0, bhMod:0, bhSeed:"",
   bhCfg:{ showCenter:true, voidRadius:13, voidX:50, voidY:50, outerRadius:74,
@@ -1894,7 +1900,10 @@ const vp={
     const FILL=0.72;   // thu nhỏ foreground cho thoáng (nền nebula giữ nguyên)
     const cx=w/2, cy=h/2, maxR=(Math.min(w,h)/2-14)*FILL;
     const hueBase=185+this.hueShift*130;
-    if(this.boomAt){ this.ripples.push({x:cx,y:cy,hue:hueBase+40,life:1,big:true}); this.boomAt=false; }
+    if(this.boomAt){   // shockwave: 3 vòng sóng lệch pha (life<1 = bắt đầu đã nở sẵn), hue trải rộng → lan mạnh lúc climax
+      for(let s=0;s<3;s++) this.ripples.push({x:cx,y:cy,hue:hueBase+20+s*35,life:1-s*0.2,big:true});
+      this.boomAt=false;
+    }
 
     /* ---- positions per mode ---- */
     const pos=[];
@@ -1960,6 +1969,20 @@ const vp={
       ctx.stroke();
     }
 
+    /* ---- web: nối chòm sao giữa các bóng ở GẦN nhau (mờ dần theo khoảng cách) ---- */
+    if(this.web>0.02&&count>1){
+      const thr=maxR*0.5, thr2=thr*thr;
+      ctx.lineWidth=1;
+      for(let i=0;i<count;i++)for(let j=i+1;j<count;j++){
+        const dx=pos[i].x-pos[j].x, dy=pos[i].y-pos[j].y, d2=dx*dx+dy*dy;
+        if(d2<thr2){
+          const a=this.web*0.5*(1-Math.sqrt(d2)/thr);
+          if(a>0.01){ ctx.strokeStyle=`hsla(${hueBase+30} 80% 72% / ${a.toFixed(3)})`;
+            ctx.beginPath(); ctx.moveTo(pos[i].x,pos[i].y); ctx.lineTo(pos[j].x,pos[j].y); ctx.stroke(); }
+        }
+      }
+    }
+
     /* ---- dna: rungs + mirror strand ---- */
     if(this.mode==="dna"){
       for(let i=0;i<count;i++){
@@ -2001,11 +2024,33 @@ const vp={
       }
     }
 
+    /* ---- comet trail: đuôi thon theo lịch sử vị trí mỗi bóng (bật khi particles cao) ---- */
+    const cometOn=this.particlesAmt>0.15;
+    if(cometOn){
+      if(this.ballHist.length!==count) this.ballHist=Array.from({length:count},()=>[]);
+      ctx.globalCompositeOperation="lighter"; ctx.lineCap="round";
+      const HN=8;
+      for(let i=0;i<count;i++){
+        const hist=this.ballHist[i], hue=hueBase+i*(90/Math.max(1,count-1));
+        hist.unshift({x:pos[i].x,y:pos[i].y}); if(hist.length>HN) hist.pop();
+        for(let k=1;k<hist.length;k++){
+          const f=1-k/HN, a=this.particlesAmt*0.5*f;
+          ctx.strokeStyle=`hsla(${hue} 90% 72% / ${a.toFixed(3)})`; ctx.lineWidth=(1+this.glow*2)*f;
+          ctx.beginPath(); ctx.moveTo(hist[k-1].x,hist[k-1].y); ctx.lineTo(hist[k].x,hist[k].y); ctx.stroke();
+        }
+      }
+    }else if(this.ballHist.length){ this.ballHist=[]; }
+
     /* ---- balls (bloom cộng sáng) ---- */
     ctx.globalCompositeOperation="lighter";
     for(let i=0;i<count;i++){
       const p=pos[i], fl=this.flashes[i]||0;
       const hue=hueBase+i*(90/Math.max(1,count-1));
+      if(fl>0.25&&this.mode==="rings"&&p.r){        // ring pulse: cung sáng lan dọc vòng khi bóng vừa kêu
+        const pa=Math.atan2(p.y-cy,p.x-cx), sw=0.5+fl*0.8;
+        ctx.strokeStyle=`hsla(${hue} 95% 75% / ${(fl*0.6).toFixed(3)})`; ctx.lineWidth=1.5+fl*2;
+        ctx.beginPath(); ctx.arc(cx,cy,p.r,pa-sw,pa+sw); ctx.stroke();
+      }
       const haloR=5+this.glow*28+fl*16;
       const grad=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,haloR);
       grad.addColorStop(0,`hsla(${hue} 90% 70% / ${0.2+this.glow*0.5+fl*0.3})`);
@@ -2195,8 +2240,8 @@ const vp={
       const r=this.ripples[i];
       r.life-=dt*(r.big?0.8:1.6);
       if(r.life<=0){ this.ripples.splice(i,1); continue; }
-      const rad=r.big?(20+(1-r.life)*220):(6+(1-r.life)*46);
-      ctx.strokeStyle=`hsla(${r.hue} 90% 72% / ${(r.life*(r.big?0.6:0.5)).toFixed(3)})`;
+      const rad=Math.max(0,r.big?(20+(1-r.life)*220):(6+(1-r.life)*46));
+      ctx.strokeStyle=`hsla(${r.hue} 90% 72% / ${(Math.max(0,r.life)*(r.big?0.6:0.5)).toFixed(3)})`;
       ctx.lineWidth=r.big?2.5:1.5;
       ctx.beginPath(); ctx.arc(r.x,r.y,rad,0,Math.PI*2); ctx.stroke();
     }
@@ -3106,7 +3151,7 @@ const PALETTE_GROUPS=[
   ["SOURCES",["scale","drift","lfo","activity"]],
   ["PROCESSORS",["assign","humanize","prob","echo","ringfilter","transpose","remap"]],
   ["SINK · AUDIO",["pluck","marimba","bell","bass","pad","sub","noise","drop","master"]],
-  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","particles","postfx","blackhole","planet","photoreal"]],
+  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","web","particles","postfx","blackhole","planet","photoreal"]],
   ["OUTPUT",["audioout","visualout"]],
 ];
 const pal=document.getElementById("palette");
