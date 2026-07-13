@@ -1180,6 +1180,10 @@ function buildDefault(){
   C(ac,"value",rl,"value","value");
   C(rl,"value",lk,"value","value");
   C(rm,"value",pt,"value","value");
+  const wb=addNode("web",480,780,{amt:.5});   // chòm sao nối bóng gần
+  const pfx=addNode("postfx",700,780,{bloom:.42,chroma:.2,grain:.1});
+  const rpf=addNode("remap",480,860,{min:.28,max:.6});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildRain(){
   clearGraph();
@@ -1207,6 +1211,9 @@ function buildRain(){
   C(lf,"value",rm,"value","value"); C(rm,"value",gl,"value","value");
   C(lf,"value",rn,"value","value"); C(rn,"value",no,"intensity","value");
   C(ac,"value",rp,"value","value"); C(rp,"value",pd,"intensity","value");
+  const pfx=addNode("postfx",1060,660,{bloom:.42,chroma:.22,grain:.12});
+  const rpf=addNode("remap",880,660,{min:.28,max:.6});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildCalm(){
   /* reproduces the v1 demo sound: one register, marimba only, big wash */
@@ -1231,6 +1238,9 @@ function buildCalm(){
   C(rm,"value",tr,"value","value");
   C(ac,"value",rp,"value","value");
   C(rp,"value",pd,"intensity","value");
+  const pfx=addNode("postfx",860,480,{bloom:.44,chroma:.2,grain:.1});
+  const rpf=addNode("remap",660,480,{min:.3,max:.62});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildDeep(){
   /* minor scale, slow, bass foundation, dark violet */
@@ -1259,6 +1269,9 @@ function buildDeep(){
   C(ac,"value",rp,"value","value"); C(rp,"value",pd,"intensity","value");
   C(lf,"value",rg,"value","value"); C(rg,"value",gl,"value","value");
   C(lf,"value",rh,"value","value"); C(rh,"value",hn,"value","value");
+  const pfx=addNode("postfx",1060,700,{bloom:.5,chroma:.24,grain:.12});   // Deep: đậm đà hơn
+  const rpf=addNode("remap",880,700,{min:.32,max:.7});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildMusicBox(){
   /* major scale, bell lead, 2 trigger lines, sparkly */
@@ -1286,6 +1299,10 @@ function buildMusicBox(){
   C(lf,"value",rg,"value","value"); C(rg,"value",gl,"value","value");
   C(lf,"value",rt,"value","value"); C(rt,"value",tr,"value","value");
   C(rg,"value",pt,"value","value");
+  addNode("style",1060,860,{mode:"spiral",symmetry:8,mirror:"on"});   // hoa xoắn mạn-đà-la
+  const pfx=addNode("postfx",860,720,{bloom:.35,chroma:.2,grain:.1});
+  const rpf=addNode("remap",680,720,{min:.26,max:.55});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildThien(){
   /* very sparse, pad-dominant, long trails, ocean noise */
@@ -1312,6 +1329,10 @@ function buildThien(){
   C(ac,"value",rg,"value","value"); C(rg,"value",gl,"value","value");
   C(lf,"value",rn,"value","value"); C(rn,"value",no,"intensity","value");
   C(lf,"value",rt,"value","value"); C(rt,"value",tr,"value","value");
+  addNode("style",1060,700,{mode:"rings",symmetry:6,mirror:"on"});   // Zen: mandala 6 múi
+  const pfx=addNode("postfx",860,760,{bloom:.42,chroma:.2,grain:.1});
+  const rpf=addNode("remap",680,760,{min:.28,max:.6});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildHoaTau(){
   /* all 5 layers derived from ONE main chain — consistent by construction
@@ -1351,6 +1372,9 @@ function buildHoaTau(){
   C(ac,"value",rn,"value","value"); C(rn,"value",no,"intensity","value");  // layer 5
   C(lf,"value",rm,"value","value"); C(rm,"value",gl,"value","value");
   C(rm,"value",pt,"value","value");
+  const pfx=addNode("postfx",680,780,{bloom:.42,chroma:.2,grain:.1});
+  const rpf=addNode("remap",470,780,{min:.28,max:.6});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildLucid(){
   /* homage to Lucid Rhythms ref: soft pluck, stereo-per-ring, long lush reverb */
@@ -1375,6 +1399,10 @@ function buildLucid(){
   C(lf,"value",rb,"value","value"); C(rb,"value",pl,"bright","value");
   C(ac,"value",rp,"value","value"); C(rp,"value",pd,"intensity","value");
   C(pl,"out",ao,"in","audio");      C(gl,"out",vo,"in","viz");   // gom cuối (demo)
+  addNode("web",700,660,{amt:.55});   // chòm sao nối bóng gần
+  const pfx=addNode("postfx",700,760,{bloom:.44,chroma:.22,grain:.1});
+  const rpf=addNode("remap",480,760,{min:.28,max:.6});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildCosmos(){
   /* cinematic space: pad tiến hóa + sub-bass + drop + nền vũ trụ */
@@ -1400,6 +1428,9 @@ function buildCosmos(){
   C(ac,"value",rs,"value","value"); C(rs,"value",su,"intensity","value");
   C(lf,"value",rg,"value","value"); C(rg,"value",gl,"value","value");
   C(lf,"value",rt,"value","value"); C(rt,"value",tr,"value","value");
+  const pfx=addNode("postfx",700,1000,{bloom:.5,chroma:.24,grain:.12});   // Cosmos: điện ảnh đậm
+  const rpf=addNode("remap",480,1000,{min:.3,max:.7});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildRootChakra(){
   /* grounding: trầm, vững chãi, an toàn — bass thay pluck, wet/size thấp, không camera fly */
@@ -1424,6 +1455,9 @@ function buildRootChakra(){
   C(ac,"value",rs,"value","value"); C(rs,"value",su,"intensity","value");
   C(lf,"value",rg,"value","value"); C(rg,"value",gl,"value","value");
   C(lf,"value",rt,"value","value"); C(rt,"value",tr,"value","value");
+  const pfx=addNode("postfx",700,900,{bloom:.4,chroma:.18,grain:.1});
+  const rpf=addNode("remap",480,900,{min:.26,max:.55});
+  C(ac,"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
 }
 function buildPlanet(){
   /* R28: preset này trước là "Black Hole" (hệ hạt cũ) — đổi thành PLANET theo yêu cầu, giữ nguyên
@@ -1448,6 +1482,7 @@ function buildPlanet(){
   C(ac,"value",rp,"value","value"); C(rp,"value",pd,"intensity","value");
   C(ac,"value",rs,"value","value"); C(rs,"value",su,"intensity","value");
   C(ac,"value",rb,"value","value"); C(rb,"value",pl,"value","value");   // nhạc → sáng + tốc xoáy vành đai
+  addNode("postfx",1120,300,{bloom:.3,chroma:.15,grain:.08});   // bloom nhẹ cho hạt đĩa lung linh
 }
 function buildBlackHolePhoto(){
   /* Photoreal: hố đen ray-trace geodesic thật, camera cố định — dựng 1 lần rồi realtime, ambient sâu */
@@ -1470,6 +1505,7 @@ function buildBlackHolePhoto(){
   C(ac,"value",rp,"value","value"); C(rp,"value",pd,"intensity","value");
   C(ac,"value",rs,"value","value"); C(rs,"value",su,"intensity","value");
   C(ac,"value",rb,"value","value"); C(rb,"value",pr,"value","value");   // nhạc → bừng sáng đĩa/bloom
+  addNode("postfx",1120,300,{bloom:.3,chroma:.15,grain:.08});   // bloom nhẹ tăng độ lung linh
 }
 const PRESETS={lucid:buildLucid, cosmos:buildCosmos, calm:buildCalm, hoatau:buildHoaTau, deep:buildDeep,
                musicbox:buildMusicBox, thien:buildThien, default:buildDefault, rain:buildRain, rootchakra:buildRootChakra,
@@ -1562,26 +1598,32 @@ function _genVisualCluster(){
     const rm=addNode("remap",560,760,{min:.2,max:.9});
     C(src,"value",rm,"value","value"); C(rm,"value",node,"value","value");
     const vo=addNode("visualout",1080,760); C(node,"out",vo,"in","viz");
+    addNode("postfx",560,900,{bloom:+R.rnd(.25,.45).toFixed(2),chroma:.15,grain:.08});   // bloom nhẹ cho disk scene
     evalGraph(now()); return;
   }
 
-  const styleMode=R.pick(["rings","pendulum","dna","lattice","cone"]);
-  addNode("style",300,760,{mode:styleMode});
+  const styleMode=R.pick(["rings","pendulum","dna","lattice","cone","spiral"]);
+  const stEl=addNode("style",300,760,{mode:styleMode});
+  if(R.chance(.3)){ stEl.p.symmetry=R.pick([3,4,6,8]); stEl.p.mirror=R.chance(.5)?"on":"off"; }   // ~30%: kaleidoscope/mandala
   addNode("shape",300,880,{shape:R.pick(["circle","triangle","square"])});
   if(styleMode==="rings") addNode("camera",300,1000,{mode:"fly",speed:+R.rnd(.15,.35).toFixed(2)});
 
-  const pool=["trail","hue","links","particles"].filter(()=>R.chance(.5));
+  const pool=["trail","hue","links","web","particles"].filter(()=>R.chance(.5));
   const chosen=["glow",...pool].slice(0,3);
   let gl=null, y=760;
   chosen.forEach((ty,i)=>{
     const src=R.pick(srcs);
     const lo=+R.rnd(.1,.4).toFixed(2), hi=+R.rnd(.6,.95).toFixed(2);
     const rm=addNode("remap",560,y,{min:lo,max:hi});
-    const sk=addNode(ty,820,y, ty==="particles"||ty==="links"?{amt:+R.rnd(.3,.6).toFixed(2)}:undefined);
+    const sk=addNode(ty,820,y, (ty==="particles"||ty==="links"||ty==="web")?{amt:+R.rnd(.3,.6).toFixed(2)}:undefined);
     C(src,"value",rm,"value","value"); C(rm,"value",sk,"value","value");
     if(ty==="glow") gl=sk;
     y+=120;
   });
+  // luôn có POST FX (bloom điện ảnh) — nảy theo 1 nguồn value
+  const pfx=addNode("postfx",820,y,{bloom:+R.rnd(.3,.55).toFixed(2),chroma:+R.rnd(.1,.35).toFixed(2),grain:+R.rnd(.05,.2).toFixed(2)});
+  const rpf=addNode("remap",560,y,{min:+R.rnd(.2,.35).toFixed(2),max:+R.rnd(.55,.75).toFixed(2)});
+  C(R.pick(srcs),"value",rpf,"value","value"); C(rpf,"value",pfx,"value","value");
   const vo=addNode("visualout",1080,760);
   if(gl) C(gl,"out",vo,"in","viz");
   evalGraph(now());
