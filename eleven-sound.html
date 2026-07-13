@@ -206,6 +206,12 @@
   <button id="addBtn">+ Node (Tab)</button>
 </header>
 
+<!-- bộ lọc tách kênh màu (chromatic aberration) — giữ độ sáng/alpha, chỉ chừa 1 kênh; dùng trong present() qua ctx.filter -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="fxKeepR" x="0" y="0" width="100%" height="100%"><feColorMatrix type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter>
+  <filter id="fxKeepB" x="0" y="0" width="100%" height="100%"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0"/></filter>
+</defs></svg>
+
 <div id="main">
 <div id="viewport">
   <canvas id="vpBg"></canvas>
@@ -860,6 +866,14 @@ const DEFS={
     params:[{k:"amt",label:"amount",type:"range",min:0,max:1,step:.05,v:.5}],
     eval(n,t,inp){ const v=clamp(inp.value??n.p.amt,0,1); vp.particlesAmt=v; n.state.meter=v; return {out:v}; },
     dispose(){ vp.particlesAmt=0; } },
+  postfx:{ title:"POST FX", color:"#b48cff", ins:{value:"value"}, outs:{out:"viz"}, meter:true,
+    params:[
+      {k:"bloom",label:"bloom",type:"range",min:0,max:1,step:.05,v:.4},
+      {k:"chroma",label:"chroma",type:"range",min:0,max:1,step:.05,v:.25},
+      {k:"grain",label:"grain",type:"range",min:0,max:1,step:.05,v:.15},
+    ],
+    eval(n,t,inp){ const b=clamp(inp.value??n.p.bloom,0,1); vp.bloom=b; vp.chroma=n.p.chroma; vp.grain=n.p.grain; n.state.meter=b; return {out:b}; },
+    dispose(){ vp.bloom=0; vp.chroma=0; vp.grain=0; } },
   blackhole:{ title:"BLACK HOLE", color:"#b48cff", ins:{value:"value"}, outs:{out:"viz"}, meter:true,
     params:[
       {k:"showCenter",label:"center",type:"select",opts:["on","off"],v:"on"},
@@ -997,6 +1011,8 @@ const DOCS={
     params:"<b>mode</b>: off (tắt) / fly (bay).<br><b>speed</b>: tốc độ bay."},
   links:{desc:"Sink hình ảnh: vẽ <b>đường nối</b> giữa các quả bóng liên tiếp — làm rõ cấu trúc polyrhythm.",
     params:"<b>amount</b>: độ đậm đường nối (đè bởi value nếu có nối)."},
+  postfx:{desc:"Sink hình ảnh (hậu kỳ toàn khung): <b>bloom</b> (quầng sáng điện ảnh), <b>chroma</b> (tách màu viền), <b>grain</b> (nhiễu phim). Cổng <b>value</b> điều biến bloom theo nhạc.",
+    params:"<b>bloom</b>: độ lan quầng sáng.<br><b>chroma</b>: viền màu (tách kênh R/G/B).<br><b>grain</b>: nhiễu hạt phim."},
   particles:{desc:"Sink hình ảnh: bắn <b>hạt</b> mỗi khi có điểm phát — thêm lấp lánh.",
     params:"<b>amount</b>: mật độ hạt (đè bởi value nếu có nối)."},
   blackhole:{desc:"Visual chính <b>hố đen</b>: đĩa bồi tụ nghiêng gồm hàng nghìn hạt xoay quanh quả cầu chân trời sự kiện; hạt để lại vệt xoắn. <b>Lensing</b> bẻ cong ánh sáng phần đĩa phía sau thành vòng cung trên/dưới quả cầu + photon ring (kiểu Gargantua trong Interstellar). Mỗi <b>nốt kêu</b> đĩa lóe/xoáy mạnh một nhịp. Nối <b>value</b> (vd ACTIVITY) để nhạc điều biến độ sáng + tốc xoáy.",
@@ -1456,7 +1472,7 @@ const R={ pick:a=>a[Math.floor(Math.random()*a.length)],
           rint:(a,b)=>a+Math.floor(Math.random()*(b-a+1)),
           rnd:(a,b)=>a+Math.random()*(b-a),
           chance:p=>Math.random()<p };
-const VIS_TYPES=["glow","trail","hue","links","particles","style","shape","camera","blackhole","planet","photoreal","visualout"];
+const VIS_TYPES=["glow","trail","hue","links","particles","postfx","web","style","shape","camera","blackhole","planet","photoreal","visualout"];
 const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
 
 /* ================= chống trùng khi Random (sound/visual) ================= */
@@ -1713,6 +1729,10 @@ const vp={
   bg:document.getElementById("vpBg"),
   glow:.5, trail:.35, hueShift:0,
   mode:"rings", shape:"circle", links:0, particlesAmt:0, spokes:.5, wm:false,
+  bloom:0, chroma:0, grain:0,           // post-FX (present pass) — mặc định 0 = tắt, bật qua node POSTFX
+  symmetry:1, mirror:false,             // kaleidoscope (present pass) — 1 = không đối xứng
+  web:0,                                // constellation web (Stage D)
+  scene:null, sceneCtx:null, fx:null, fxCtx:null,   // offscreen buffers cho present pass
   camera:{mode:"off",speed:.2},
   flashes:{}, pending:[], spawnQ:[], parts:[], trails:[], ripples:[], lastT:0,
   boomLevel:0, bgW:0, stars:[],
@@ -1781,9 +1801,15 @@ const vp={
         else { this.flashes[e.ring]=1; this.spawnQ.push(e.ring); }
         this.pending.splice(i,1);
       }
-    const cv=this.cv, ctx=cv.getContext("2d");
+    const cv=this.cv;
     const w=cv.clientWidth, h=cv.clientHeight;
     if(cv.width!==w*devicePixelRatio){ cv.width=w*devicePixelRatio; cv.height=h*devicePixelRatio; this.drawSpaceBg(); }
+    // render foreground vào scene buffer offscreen; present() sẽ ghép + post-FX lên vp.cv (lọt record)
+    if(!this.scene||this.scene.width!==cv.width||this.scene.height!==cv.height){
+      this.scene=Object.assign(this.scene||document.createElement("canvas"),{width:cv.width,height:cv.height});
+      this.sceneCtx=this.scene.getContext("2d");
+    }
+    const ctx=this.sceneCtx;
     ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
     // xoá dần khung (trong suốt) để lộ nền vũ trụ phía sau
     if(this.mode==="blackhole"||this.mode==="planet"||this.mode==="photobh"){
@@ -2001,6 +2027,95 @@ const vp={
       ctx.fillStyle="rgba(255,255,255,0.04)";
       ctx.font="400 "+Math.round(Math.min(w,h)*.022)+"px "+getComputedStyle(document.body).fontFamily;
       ctx.fillText("GENERATIVE MUSIC + VISUAL",cx,cy+Math.min(w,h)*.065);
+    }
+  },
+  // ghép scene buffer lên vp.cv + post-FX (bloom/chroma/grain/vignette) + kaleidoscope.
+  // vp.cv được dựng lại HOÀN TOÀN mỗi frame → chroma/grain không tích luỹ. Recorder đọc vp.cv nên mọi FX lọt bản ghi.
+  present(){
+    const cv=this.cv, W=cv.width, H=cv.height;
+    if(!this.scene||!W||!H) return;
+    const g=cv.getContext("2d");
+    g.setTransform(1,0,0,1,0,0); g.globalAlpha=1; g.globalCompositeOperation="source-over";
+    g.clearRect(0,0,W,H);
+    // --- base copy (kaleidoscope nếu symmetry>1) ---
+    const K=Math.max(1,this.symmetry|0);
+    if(K<=1){
+      g.drawImage(this.scene,0,0);
+    }else{
+      const cx=W/2, cy=H/2;
+      for(let k=0;k<K;k++){
+        g.save(); g.translate(cx,cy); g.rotate(k*2*Math.PI/K);
+        if(this.mirror && (k&1)) g.scale(-1,1);
+        g.globalCompositeOperation = k===0?"source-over":"lighter";
+        g.drawImage(this.scene,-cx,-cy);
+        g.restore();
+      }
+    }
+    // --- bloom + chromatic aberration (bright-pass CÓ NGƯỠNG luma, NỀN TRONG SUỐT → chỉ vùng sáng nở quầng, giữ nebula xuyên qua) ---
+    if(this.bloom>0.01){
+      const bw=Math.min(Math.max(1,Math.round(W/3)),480), bh=Math.max(1,Math.round(bw*H/W));  // cap để bound chi phí getImageData ở 4K
+      if(!this.fx||this.fx.width!==bw||this.fx.height!==bh){
+        this.fx=Object.assign(this.fx||document.createElement("canvas"),{width:bw,height:bh});    // bright-pass
+        this.fxCtx=this.fx.getContext("2d",{willReadFrequently:true});
+        this.fx2=Object.assign(this.fx2||document.createElement("canvas"),{width:bw,height:bh});  // blurred bloom
+        this.fx2Ctx=this.fx2.getContext("2d");
+        this.fx3=Object.assign(this.fx3||document.createElement("canvas"),{width:bw,height:bh});  // tint temp
+        this.fx3Ctx=this.fx3.getContext("2d");
+      }
+      const bp=this.fxCtx;
+      bp.setTransform(1,0,0,1,0,0); bp.globalAlpha=1; bp.globalCompositeOperation="source-over";
+      bp.clearRect(0,0,bw,bh);
+      bp.drawImage(cv,0,0,bw,bh);
+      const id=bp.getImageData(0,0,bw,bh), d=id.data, T=150;   // ngưỡng theo độ sáng THẤY ĐƯỢC (premultiplied: RGB×alpha) — vệt mờ (alpha thấp) bị loại, chỉ lõi sáng thật nở quầng
+      for(let i=0;i<d.length;i+=4){
+        const a=d[i+3]/255;
+        const luma=(0.3*d[i]+0.59*d[i+1]+0.11*d[i+2])*a;   // nhân alpha → độ sáng thực tế nhìn thấy trên nền
+        if(luma<T){ d[i]=d[i+1]=d[i+2]=d[i+3]=0; }
+        else{ const k=(luma-T)/(255-T); d[i]*=k; d[i+1]*=k; d[i+2]*=k; d[i+3]=Math.min(255,k*255); }
+      }
+      bp.putImageData(id,0,0);
+      const bl=this.fx2Ctx;                             // blur bright-pass → nền TRONG SUỐT (không fill đen) để composite additive giữ nguyên alpha của cv (nebula xuyên qua)
+      bl.setTransform(1,0,0,1,0,0); bl.globalAlpha=1; bl.globalCompositeOperation="source-over";
+      bl.clearRect(0,0,bw,bh);
+      bl.filter="blur("+(2+this.bloom*4).toFixed(1)+"px)";   // quầng gọn (bán kính nhỏ) → lõi sáng nét, không lem cả vùng vệt
+      bl.drawImage(this.fx,0,0);
+      bl.filter="none";
+      const dx=this.chroma*Math.max(2,W*0.004);         // lệch kênh theo bề rộng khung
+      const strength=Math.min(1,0.6+this.bloom*1.2);
+      g.globalCompositeOperation="lighter"; g.globalAlpha=strength;
+      g.drawImage(this.fx2,0,0,W,H);                    // bloom chính (giữ đúng độ sáng/màu gốc, nền trong suốt → chỉ cộng vùng sáng)
+      if(this.chroma>0.01){                             // chroma: tách kênh R/B lệch trái-phải qua feColorMatrix (GIỮ độ sáng gốc → chỉ viền màu ở rìa, không rửa sáng vùng vệt)
+        const t3=this.fx3, t3g=this.fx3Ctx;
+        g.globalAlpha=strength*this.chroma*0.7;
+        for(const [filt,off] of [["url(#fxKeepR)",dx],["url(#fxKeepB)",-dx]]){
+          t3g.setTransform(1,0,0,1,0,0); t3g.globalAlpha=1; t3g.globalCompositeOperation="source-over";
+          t3g.clearRect(0,0,bw,bh);
+          t3g.filter=filt; t3g.drawImage(this.fx2,0,0); t3g.filter="none";  // chỉ chừa 1 kênh, giữ luminance+alpha
+          g.drawImage(t3,off,0,W,H);
+        }
+      }
+      g.globalAlpha=1; g.globalCompositeOperation="source-over";
+    }
+    const fxOn=(this.bloom+this.chroma+this.grain)>0.01;
+    // --- vignette pulse khi climax (chỉ khi post-FX bật) ---
+    if(fxOn && this.boomLevel>0.01){
+      const vg=g.createRadialGradient(W/2,H/2,Math.min(W,H)*0.35,W/2,H/2,Math.max(W,H)*0.72);
+      vg.addColorStop(0,"rgba(0,0,0,0)");
+      vg.addColorStop(1,`rgba(0,0,0,${(this.boomLevel*0.35).toFixed(3)})`);
+      g.fillStyle=vg; g.fillRect(0,0,W,H);
+    }
+    // --- film grain (1 draw stretch, sample sub-rect ngẫu nhiên → animate) ---
+    if(this.grain>0.01){
+      if(!this.grainCv){
+        const gc=document.createElement("canvas"); gc.width=gc.height=512;
+        const gx=gc.getContext("2d"), id=gx.createImageData(512,512), d=id.data;
+        for(let i=0;i<d.length;i+=4){ const v=Math.random()*255|0; d[i]=d[i+1]=d[i+2]=v; d[i+3]=255; }
+        gx.putImageData(id,0,0); this.grainCv=gc;
+      }
+      const sx=Math.random()*128|0, sy=Math.random()*128|0;
+      g.globalAlpha=this.grain*0.12; g.globalCompositeOperation="overlay";
+      g.drawImage(this.grainCv,sx,sy,384,384,0,0,W,H);
+      g.globalAlpha=1; g.globalCompositeOperation="source-over";
     }
   },
   spawn(x,y,hue){                                  // burst khi va chạm
@@ -2951,7 +3066,7 @@ const PALETTE_GROUPS=[
   ["SOURCES",["scale","drift","lfo","activity"]],
   ["PROCESSORS",["assign","humanize","prob","echo","ringfilter","transpose","remap"]],
   ["SINK · AUDIO",["pluck","marimba","bell","bass","pad","sub","noise","drop","master"]],
-  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","particles","blackhole","planet","photoreal"]],
+  ["SINK · VISUAL",["glow","trail","hue","style","shape","camera","links","particles","postfx","blackhole","planet","photoreal"]],
   ["OUTPUT",["audioout","visualout"]],
 ];
 const pal=document.getElementById("palette");
@@ -3177,7 +3292,7 @@ const recorder={
     // rAF dừng khi tab ẩn — pump riêng tự vẽ+composite+requestFrame để video không đứng hình lúc ẩn
     this._pump=setInterval(()=>{
       if(!this.active||!document.hidden) return;
-      vp.draw(now()); this.frame();
+      vp.draw(now()); vp.present(); this.frame();
     },33);
     recBtn.textContent="■ Stop"; recBtn.classList.add("rec");
   },
@@ -3394,6 +3509,7 @@ function loop(){
   for(const n of nodes.values())
     if(n.meterEl&&n.state.meter!==undefined) n.meterEl.textContent=n.state.meter.toFixed(2);
   vp.draw(t);
+  vp.present();
   drawWireFx(t);
   recorder.frame();
   requestAnimationFrame(loop);
