@@ -154,6 +154,7 @@
     <option value="16:9">16:9 · 1080p</option>
     <option value="1:1">1:1 · 1080</option>
     <option value="9:16">9:16 · 1080</option>
+    <option value="4K">16:9 · 4K</option>
   </select>
   <select id="recDuration" title="Giới hạn thời lượng record" style="display:none">
     <option value="0" selected>No limit</option>
@@ -3108,6 +3109,21 @@ const recorder={
   ui:null, uiTimer:0, headerUi:null, headerSnapping:false, headerLastSnap:0,
   async start(mode){
     this.mode=mode; this.chunks=[]; this.ui=null; this.headerUi=null;
+    this.fileWritable=null; this._writeChain=Promise.resolve(); this._gotAnyData=false;
+    // ưu tiên MP4 (H.264+AAC) — tương thích After Effects/NLE tốt hơn hẳn WebM; fallback WebM nếu trình duyệt chưa hỗ trợ
+    this._mime=["video/mp4;codecs=avc1,mp4a.40.2","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
+      .find(m=>MediaRecorder.isTypeSupported(m))||"video/webm";
+    this._ext=this._mime.startsWith("video/mp4")?"mp4":"webm";
+    if(window.showSaveFilePicker){                  // xin quyền ghi thẳng ra đĩa NGAY ĐẦU HÀM — còn trong cửa sổ user-activation của cú click Record
+      try{
+        const handle=await window.showSaveFilePicker({
+          suggestedName:"eleven-sound-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+"."+this._ext,
+          types:[{description:this._ext==="mp4"?"MP4 video":"WebM video",
+                  accept:this._ext==="mp4"?{"video/mp4":[".mp4"]}:{"video/webm":[".webm"]}}],
+        });
+        this.fileWritable=await handle.createWritable();
+      }catch(err){ this.fileWritable=null; }        // Cancel / không hỗ trợ → rơi về cách cũ (giữ RAM, tải Blob lúc stop)
+    }
     if(!bus.ready){ await bus.init(); clockId++;
       playBtn.textContent="■ Playing"; playBtn.classList.add("on"); }
     else if(bus.ctx.state!=="running"){ await bus.ctx.resume(); clockId++;
@@ -3121,7 +3137,7 @@ const recorder={
       uiDirty=false; this.lastSnap=performance.now(); this.snapping=false;
     }else{                                          // viewport: theo tỉ lệ chọn (recSize) hoặc panel
       this.recSize=recSize.value;
-      const SZ={"16:9":[1920,1080],"1:1":[1080,1080],"9:16":[1080,1920]}[this.recSize];
+      const SZ={"16:9":[1920,1080],"1:1":[1080,1080],"9:16":[1080,1920],"4K":[3840,2160]}[this.recSize];
       if(SZ){ w=SZ[0]; h=SZ[1]; }
       else{ w=vp.cv.width||Math.round(vp.cv.clientWidth*dpr);   // panel: giữ backing-store dpr
             h=vp.cv.height||Math.round(vp.cv.clientHeight*dpr); }
@@ -3142,12 +3158,19 @@ const recorder={
     this._lastCap=0;
     const audioTrack=bus.recDest.stream.getAudioTracks()[0];
     this.stream=new MediaStream([...videoStream.getVideoTracks(), audioTrack]);
-    const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
-      .find(m=>MediaRecorder.isTypeSupported(m))||"video/webm";
-    this.mr=new MediaRecorder(this.stream,{mimeType:mime,videoBitsPerSecond:24e6,audioBitsPerSecond:192000});
-    this.mr.ondataavailable=e=>{ if(e.data&&e.data.size) this.chunks.push(e.data); };
+    this.mr=new MediaRecorder(this.stream,{mimeType:this._mime,videoBitsPerSecond:24e6,audioBitsPerSecond:192000});
+    this.mr.ondataavailable=e=>{
+      if(!e.data||!e.data.size) return;
+      this._gotAnyData=true;
+      if(this.fileWritable){
+        // chain tuần tự để đảm bảo thứ tự ghi đúng dù ondataavailable bắn liên tiếp
+        this._writeChain=this._writeChain.then(()=>this.fileWritable.write(e.data)).catch(err=>console.warn("ghi chunk lỗi:",err));
+      }else{
+        this.chunks.push(e.data);                // fallback: giữ đúng cách cũ (tải Blob lúc stop)
+      }
+    };
     this.mr.onstop=()=>this._save();
-    this.mr.start();
+    this.mr.start(1000);   // timeslice 1s — luôn bật kể cả fallback, giảm áp lực bộ đệm nội bộ MediaRecorder
     this.active=true;
     const durMin=+recDuration.value;
     if(durMin>0) this._durTimer=setTimeout(()=>this.stop(),durMin*60000);
@@ -3160,6 +3183,9 @@ const recorder={
   },
   frame(){                       // gọi trong loop() (và trong _pump khi ẩn) — composite từng khung
     if(!this.active||!this.recCtx) return;
+    const tNow=performance.now();
+    if(tNow-this._lastCap<33) return;   // chưa tới lúc đẩy khung mới — bỏ qua composite luôn (rAF chạy nhanh hơn nhiều so với 30fps cần)
+    this._lastCap=tNow;
     const g=this.recCtx, w=this.recCv.width, h=this.recCv.height;
     g.globalCompositeOperation="source-over";
     g.fillStyle="#000"; g.fillRect(0,0,w,h);
@@ -3206,8 +3232,7 @@ const recorder={
         g.drawImage(vp.cv,0,contentY,w,contentH);
       }
     }
-    const t=performance.now();
-    if(t-this._lastCap>=33){ this._vTrack.requestFrame(); this._lastCap=t; }
+    this._vTrack.requestFrame();
   },
   stop(){
     clearTimeout(this._durTimer);
@@ -3218,13 +3243,20 @@ const recorder={
     if(this.stream) this.stream.getVideoTracks().forEach(t=>t.stop());
     recBtn.textContent="● Rec"; recBtn.classList.remove("rec");
   },
-  _save(){
+  async _save(){
+    if(this.fileWritable){                          // đã ghi thẳng ra đĩa suốt phiên record — chỉ cần đóng file
+      await this._writeChain;                       // đợi ghi xong chunk cuối cùng
+      try{ await this.fileWritable.close(); }catch(err){ console.warn("đóng file lỗi:",err); }
+      if(this._gotAnyData) pushRecordHistory(fingerprint());   // chỉ ghi lịch sử chống trùng khi record thực sự ra dữ liệu
+      this.fileWritable=null;
+      return;
+    }
     if(!this.chunks.length) return;
     pushRecordHistory(fingerprint());   // chỉ ghi lịch sử chống trùng khi record thực sự ra blob, không phải mỗi lần Random
-    const blob=new Blob(this.chunks,{type:"video/webm"});
+    const blob=new Blob(this.chunks,{type:this._mime||"video/webm"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a"); a.href=url;
-    a.download="eleven-sound-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+".webm";
+    a.download="eleven-sound-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+"."+(this._ext||"webm");
     a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
   },
 };
