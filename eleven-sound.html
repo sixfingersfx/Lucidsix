@@ -1121,6 +1121,39 @@ function deserialize(json){
   drawWires();
 }
 
+// ghi chú phiên (.md) sinh kèm mỗi lần record thành công — xem recorder._save()
+let lastSource="Cosmos";   // preset/random/file gần nhất tạo ra graph hiện tại — khớp preset mặc định lúc boot (PRESETS.cosmos())
+function nodeLine(n){
+  const parts=(n.def.params||[]).map(p=>`${p.label}: ${n.p[p.k]}`);
+  return `**${n.def.title}**${n.bypass?" _(bypassed)_":""}`+(parts.length?" — "+parts.join(" · "):"");
+}
+function buildSessionNotes(videoFilename){
+  const snd=[], viz=[];
+  for(const n of nodes.values()){
+    if(n.type==="audioout"||n.type==="visualout") continue;   // thuần routing, không mang thông tin
+    (isVisNode(n)||feedsVisualOnly(n)?viz:snd).push(nodeLine(n));
+  }
+  const fp=fingerprint();
+  return `# Eleven Sound — session notes
+
+- **Date:** ${new Date().toISOString()}
+- **Video file:** ${videoFilename}
+- **Source:** ${lastSource}
+- **Fingerprint:** sound=${fp.sound} · visual=${fp.visual}
+
+## 🎵 Sound
+${snd.map(l=>"- "+l).join("\n")}
+
+## 🎨 Visual
+${viz.map(l=>"- "+l).join("\n")}
+
+## Full graph (dán vào Load JSON để khôi phục chính xác)
+\`\`\`json
+${serialize()}
+\`\`\`
+`;
+}
+
 /* ================= undo / redo ================= */
 const history={
   stack:[], idx:-1, max:60, muted:false,
@@ -1519,6 +1552,13 @@ const R={ pick:a=>a[Math.floor(Math.random()*a.length)],
 const VIS_TYPES=["glow","trail","hue","links","particles","postfx","web","style","shape","camera","blackhole","planet","photoreal","visualout"];
 const C=(a,ap,b,bp,t)=>connect({id:a.id,port:ap},{id:b.id,port:bp},t);
 
+// phân loại 1 node là sound hay visual — dùng chung cho graphSignatures() (chống trùng) và buildSessionNotes() (ghi chú .md)
+const isVisNode=n=>VIS_TYPES.includes(n.type);
+const feedsVisualOnly=n=>{                    // remap/nguồn value chỉ đổ ra node visual → tính là visual, không lẫn vào sound
+  const outs=edges.filter(e=>e.from.id===n.id);
+  return outs.length>0 && outs.every(e=>{const t=nodes.get(e.to.id); return t&&isVisNode(t);});
+};
+
 /* ================= chống trùng khi Random (sound/visual) ================= */
 const SIG_BUCKETS=8;
 function nodeSig(n){                          // chữ ký 1 node: type + tham số đã lượng tử hoá (bắt "trùng cảm giác", không cần trùng tuyệt đối)
@@ -1530,13 +1570,8 @@ function nodeSig(n){                          // chữ ký 1 node: type + tham s
   return n.type+"{"+parts.sort().join(",")+"}";
 }
 function graphSignatures(){                   // tách sound/visual — mirror đúng logic isVis/kill của _genVisualCluster()
-  const isVis=n=>VIS_TYPES.includes(n.type);
-  const feedsVisualOnly=n=>{                  // remap/nguồn value chỉ đổ ra node visual → tính là visual, không lẫn vào sound
-    const outs=edges.filter(e=>e.from.id===n.id);
-    return outs.length>0 && outs.every(e=>{const t=nodes.get(e.to.id); return t&&isVis(t);});
-  };
   const viz=[], snd=[];
-  for(const n of nodes.values()) (isVis(n)||feedsVisualOnly(n)?viz:snd).push(nodeSig(n));
+  for(const n of nodes.values()) (isVisNode(n)||feedsVisualOnly(n)?viz:snd).push(nodeSig(n));
   return { visual: viz.sort().join("|"), sound: snd.sort().join("|") };
 }
 function hashStr(s){                          // FNV-1a 32-bit, đồng bộ — không cần crypto.subtle async
@@ -3276,9 +3311,10 @@ document.getElementById("addBtn").addEventListener("click",()=>{
   openPalette(r.left+r.width/2-116, r.top+60);
 });
 document.getElementById("arrangeBtn").addEventListener("click",autoArrange);
-document.getElementById("randBtn").addEventListener("click",buildRandom);
+document.getElementById("randBtn").addEventListener("click",()=>{ buildRandom(); lastSource="Random (full)"; });
 document.getElementById("randVizBtn").addEventListener("click",()=>{
   randomVisual(); autoArrange(); clockId++; history.push();
+  lastSource="Random visual (giữ nguyên sound: "+lastSource+")";
 });
 const presetSel=document.getElementById("presetSel");
 presetSel.addEventListener("change",e=>{
@@ -3286,6 +3322,7 @@ presetSel.addEventListener("change",e=>{
   PRESETS[e.target.value]?.();
   autoArrange();                  // xếp gọn như mode random (autoArrange đã drawWires + history.push)
   clockId++;                      // reset drift scan cleanly
+  lastSource=e.target.selectedOptions[0].textContent;
 });
 function stepPreset(dir){
   const opts=[...presetSel.options], n=opts.length;
@@ -3305,7 +3342,7 @@ document.getElementById("loadBtn").addEventListener("click",()=>document.getElem
 document.getElementById("loadFile").addEventListener("change",e=>{
   const f=e.target.files[0]; if(!f) return;
   const r=new FileReader();
-  r.onload=()=>{ try{ bus.stopPad(); bus.stopNoise(); deserialize(r.result); clockId++; history.push(); }
+  r.onload=()=>{ try{ bus.stopPad(); bus.stopNoise(); deserialize(r.result); clockId++; history.push(); lastSource="Loaded: "+f.name; }
                  catch(err){ alert("Invalid JSON file"); } };
   r.readAsText(f); e.target.value="";
 });
@@ -3352,6 +3389,7 @@ const recorder={
   async start(mode){
     this.mode=mode; this.chunks=[]; this.ui=null; this.headerUi=null;
     this.fileWritable=null; this._writeChain=Promise.resolve(); this._gotAnyData=false;
+    this._ts=new Date().toISOString().replace(/[:.]/g,"-").slice(0,19);   // dùng chung cho video + .md, cùng 1 timestamp để dễ ghép cặp
     // ưu tiên MP4 (H.264+AAC) — tương thích After Effects/NLE tốt hơn hẳn WebM; fallback WebM nếu trình duyệt chưa hỗ trợ
     this._mime=["video/mp4;codecs=avc1,mp4a.40.2","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
       .find(m=>MediaRecorder.isTypeSupported(m))||"video/webm";
@@ -3359,7 +3397,7 @@ const recorder={
     if(window.showSaveFilePicker){                  // xin quyền ghi thẳng ra đĩa NGAY ĐẦU HÀM — còn trong cửa sổ user-activation của cú click Record
       try{
         const handle=await window.showSaveFilePicker({
-          suggestedName:"eleven-sound-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+"."+this._ext,
+          suggestedName:"eleven-sound-"+this._ts+"."+this._ext,
           types:[{description:this._ext==="mp4"?"MP4 video":"WebM video",
                   accept:this._ext==="mp4"?{"video/mp4":[".mp4"]}:{"video/webm":[".webm"]}}],
         });
@@ -3485,11 +3523,20 @@ const recorder={
     if(this.stream) this.stream.getVideoTracks().forEach(t=>t.stop());
     recBtn.textContent="● Rec"; recBtn.classList.remove("rec");
   },
+  _saveNotes(videoName){                            // tải kèm .md thông số sound/visual, cùng timestamp với video
+    const mdBlob=new Blob([buildSessionNotes(videoName)],{type:"text/markdown"});
+    const a=document.createElement("a"); a.href=URL.createObjectURL(mdBlob);
+    a.download="eleven-sound-"+(this._ts||videoName.replace(/\.[^.]+$/,""))+".md";
+    a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  },
   async _save(){
     if(this.fileWritable){                          // đã ghi thẳng ra đĩa suốt phiên record — chỉ cần đóng file
       await this._writeChain;                       // đợi ghi xong chunk cuối cùng
       try{ await this.fileWritable.close(); }catch(err){ console.warn("đóng file lỗi:",err); }
-      if(this._gotAnyData) pushRecordHistory(fingerprint());   // chỉ ghi lịch sử chống trùng khi record thực sự ra dữ liệu
+      if(this._gotAnyData){
+        pushRecordHistory(fingerprint());   // chỉ ghi lịch sử chống trùng khi record thực sự ra dữ liệu
+        this._saveNotes("eleven-sound-"+this._ts+"."+this._ext);
+      }
       this.fileWritable=null;
       return;
     }
@@ -3498,8 +3545,10 @@ const recorder={
     const blob=new Blob(this.chunks,{type:this._mime||"video/webm"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a"); a.href=url;
-    a.download="eleven-sound-"+new Date().toISOString().replace(/[:.]/g,"-").slice(0,19)+"."+(this._ext||"webm");
+    const videoName="eleven-sound-"+(this._ts||new Date().toISOString().replace(/[:.]/g,"-").slice(0,19))+"."+(this._ext||"webm");
+    a.download=videoName;
     a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    this._saveNotes(videoName);
   },
 };
 // fit source (sw×sh) vào đích (dw×dh), canh giữa; mode 'cover' phủ kín, 'contain' fit trọn
