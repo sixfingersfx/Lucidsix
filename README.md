@@ -26,3 +26,7 @@ Một file `eleven-sound.html` gồm:
 - **Viewport**: canvas vẽ các vòng polyrhythm (rings / pendulum / dna) đồng bộ với âm thanh.
 
 Thư mục `claude/` chứa tài liệu chi tiết (STRUCTURE, PLAN, SKILL, TEST).
+
+## License
+
+[Apache License 2.0](LICENSE)
